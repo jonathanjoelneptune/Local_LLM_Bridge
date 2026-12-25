@@ -1,3 +1,4 @@
+import {checkpoint,pending} from './state.mjs';
 import {randomUUID} from 'node:crypto';
 import {check,localClient} from './local.mjs';
 import {demo} from './demo.mjs';
@@ -60,9 +61,39 @@ function status(j){
     estimated_remaining_seconds:j.state==='running'&&processed?Math.ceil(elapsed*(j.count-processed)/processed/1000):null,
     reason:j.reason??null};
 }
-export function createBridge(config,suite,transport){
+export function createBridge(config,suite,transport,db=null){
   const client=localClient(config,transport),jobs=new Map(),recent=[];
-  let active=null;
+  let active=null,release,tracked=[],closing=false;
+  function acquire(){
+    if(db){
+      const unlock=db.lock('activity.lock');
+      check(unlock,'Another operation is in progress');
+      release=unlock;
+    }
+  }
+  function free(){release?.();release=null;}
+  function save(){if(db&&tracked.length&&!closing)checkpoint(db,tracked);}
+  function restore(){
+    if(!db||!suite||active)return;
+    const snapshot=db.read('evaluation.json');
+    if(!snapshot?.jobs.length)return;
+    const records=snapshot.jobs;
+    if(records.some(j=>j.revision!==suite.revision||![config.model,config.compare].includes(j.model)))return;
+    if(records.every(j=>jobs.has(j.id)))return;
+    const restored=records.map(j=>({...j,runner:suite,controller:new AbortController(),
+      ...(j.state==='running'&&j.started?{started:Date.now()-Math.max(0,snapshot.at-j.started)}:{})}));
+    if(pending(snapshot)){
+      const unlock=db.lock('activity.lock');
+      if(!unlock)return;
+      release=unlock;
+      const todo=restored.filter(j=>['queued','running'].includes(j.state));
+      tracked=restored;
+      active={controller:{abort(){for(const item of todo)item.controller.abort();}}};
+      setImmediate(()=>sequential(todo));
+    }
+    for(const j of restored)jobs.set(j.id,j);
+  }
+  restore();
   const find=id=>{check(jobs.has(id),'Unknown or expired job');return jobs.get(id);};
   function measure({ms,tokens},j){
     const timing={ms,tokens};
@@ -72,11 +103,13 @@ export function createBridge(config,suite,transport){
   async function batch(j,worker){
     try{
       let consecutive=0;
-      for(const s of j.runner.conversations.slice(j.first-1,j.first-1+j.count)){
-        if(j.controller.signal.aborted)break;
+      for(const r of [...j.rows].reverse()){if(r.failure!=='provider')break;consecutive++;}
+      if(consecutive>=3)j.reason='Three consecutive provider failures';
+      for(const s of j.runner.conversations.slice(j.first-1+j.rows.length,j.first-1+j.count)){
+        if(j.controller.signal.aborted||j.reason)break;
         const row=await play(s,j,j.runner,worker,x=>measure(x,j));
-        if(j.controller.signal.aborted)break;
-        j.rows.push(row);
+        if(j.controller.signal.aborted||j.reason)break;
+        j.rows.push(row);save();
         consecutive=row.failure==='provider'?consecutive+1:0;
         if(consecutive>=3){j.reason='Three consecutive provider failures';break;}
       }
@@ -88,25 +121,26 @@ export function createBridge(config,suite,transport){
     try{
       for(const j of queue){
         if(j.controller.signal.aborted){j.state='cancelled';continue;}
-        j.started=Date.now();j.state='running';
+        j.started??=Date.now();j.state='running';
         const worker=j.model===config.model?client:localClient({...config,model:j.model},transport);
         try{await worker.ready();}catch{j.state='failed';j.reason='Model not available';j.finished=Date.now();continue;}
-        await batch(j,worker);
+        await batch(j,worker);save();
         if(j.state==='failed')for(const other of queue)if(other.model===j.model&&other.state==='queued'){
           other.controller.abort();other.state='cancelled';other.reason='Earlier range failed';
         }
       }
-    }finally{active=null;}
+    }finally{try{save();}finally{active=null;free();}}
   }
   async function call(name,args={},signal){
+    restore();
     const spec=tools.find(t=>t.name===name);
     check(spec,'Unknown tool');validate(args,spec.inputSchema);
     if(name==='llm_status'){
       let reachable=false,model_available=false;
       try{model_available=(await client.models()).includes(config.model);reachable=true;}catch{}
-      return {version:'0.1.2',reachable,model_available,model:config.model,chat_enabled:config.chat,
+      return {version:'0.2.10',reachable,model_available,model:config.model,chat_enabled:config.chat,
         comparison_model:config.compare||null,suite_revision:suite?.revision??null,scenarios:suite?.conversations.length??0,
-        busy:!!active,jobs:[...jobs.values()].map(status)};
+        managed:!!db,...(db?{history:(db.read('history.json')||[]).slice(0,9)}:{}),busy:!!active,jobs:[...jobs.values()].map(status)};
     }
     if(name==='list_models')return {models:await client.models(),configured:config.model};
     if(name==='run_inference'||name==='run_conversation'){
@@ -115,13 +149,13 @@ export function createBridge(config,suite,transport){
       const messages=args.messages||[{role:'user',content:args.prompt}];
       check(messages.length%2===1&&messages.every((m,i)=>m.role===(i%2?'assistant':'user'))&&
         messages.reduce((n,m)=>n+m.content.length,0)<=12000,'Check alternating roles and total length');
-      active='chat';
+      acquire();active='chat';
       try{
         await client.ready();
         const reply=await client.complete(messages,signal,{timeout:85000});
         measure(reply);
         return {model:config.model,...reply};
-      }finally{active=null;}
+      }finally{active=null;free();}
     }
     if(name==='start_evaluation'){
       const suiteName=args.suite??'hello_me',runner=suiteName==='demo'?demo:suite;
@@ -134,9 +168,12 @@ export function createBridge(config,suite,transport){
         return status(prior);
       }
       check(!active,'Model is busy. Check llm_status before retrying.');
-      active='preflight';
-      try{await client.ready();signal?.throwIfAborted();}
-      catch(e){active=null;throw e;}
+      acquire();active='preflight';
+      try{
+        if(db)check(!pending(db.read('evaluation.json')),'A saved evaluation needs its original revision and model');
+        await client.ready();signal?.throwIfAborted();
+      }
+      catch(e){active=null;free();throw e;}
       // Keep range jobs compatible with previously installed 100-row clients.
       const models=config.compare&&suiteName==='hello_me'?[config.model,config.compare]:[config.model];
       const queue=[],group=[];
@@ -152,6 +189,8 @@ export function createBridge(config,suite,transport){
       for(const j of queue)jobs.set(j.id,j);
       active={controller:{abort(){for(const item of queue)item.controller.abort();}}};
       queue[0].state='running';
+      tracked=suiteName==='hello_me'?queue:[];
+      try{save();}catch(e){for(const j of queue)jobs.delete(j.id);tracked=[];active=null;free();throw e;}
       setImmediate(()=>sequential(queue));
       return status(queue[0]);
     }
@@ -181,12 +220,13 @@ export function createBridge(config,suite,transport){
           item.state=item.state==='queued'?'cancelled':'cancelling';item.controller.abort();
         }
       }
-      return status(j);
+      if(db&&tracked.includes(j))for(const id of j.group)if(jobs.get(id)?.state==='cancelling')jobs.get(id).state='cancelled';
+      if(tracked.includes(j))save();return status(j);
     }
     const offset=args.offset??0,limit=args.limit??5;
     check(offset<=j.rows.length,'Offset exceeds processed rows');
     const results=j.rows.slice(offset,offset+limit);
     return {...status(j),offset,results,next_offset:offset+results.length};
   }
-  return {call,close(){if(active?.controller)active.controller.abort();}};
+  return {call,close(){closing=true;if(active?.controller)active.controller.abort();}};
 }

@@ -1,14 +1,26 @@
-# Local LLM Bridge v0.1.2
+# Local LLM Bridge v0.2.10
 
 A private, single-operator MCP server for LM Studio. Run it on the computer hosting the model. It uses Node.js 22 or later, has no npm dependencies and opens no inbound port. The OpenAI tunnel client supervises the bridge over standard input and output. The bridge talks to a single model on IPv4 loopback.
 
-The public project includes a three-conversation demo. An optional trusted Hello, Me. checkout supplies the separate 200-conversation evaluation, including the actual companion message builder and response validation. Those private files stay outside this repository.
+The public project includes a three-conversation demo. An optional trusted Hello, Me. checkout supplies the separate 300-conversation evaluation, including the actual companion message builder and response validation. Those private files stay outside this repository.
+
+## Windows supervisor · one-time opt-in
+
+After an ordinary setup with saved credentials, quit the launcher with Q. Update Local_LLM_Bridge on main and double-click **Enable Automatic Updates.cmd**. Trusting automatic releases lets code from both configured repositories run under your Windows account. This mode stores local fictional test checkpoints. Keep LM Studio running. Check for READY, model qwen3.5-9b, 300 scenarios and the fingerprint listed in release.json. Afterward the existing Start Hello Me shortcut remembers this choice. The supervisor stays in its console while the preview apps and tunnel restart.
+
+- D shows status, current ranges and recent history. O opens the app. U checks immediately and retries a held release. R retries services. Q stops the launcher's services. A disables updates and restores manual mode on next launch.
+- S toggles an optional minimized shortcut in your own Windows Startup folder. It runs at sign-in, not at machine boot. Toggle S off before disabling the supervisor if you no longer want sign-in startup. No administrator access or system service is required.
+- Every two minutes while idle, the supervisor checks the two named GitHub origins on clean main branches. The bridge main tip must have a subject starting with `[hello-me-release] ` and a release.json with an exact Hello Me commit reachable from main, the expected fingerprint, model and case count. Publish these together after testing. Ordinary pushes do not trigger execution. This trusts maintainers who can publish to bridge main and does not independently verify release signatures.
+- The supervisor waits for bridge work, acquires its activity lock, stops only its own services, fast-forwards each checkout, starts a new desktop worker and verifies the four preview home pages, advertised model, suite and tunnel readiness. This does not prove inference quality. It leaves LM Studio and unrelated processes alone. Avoid running independent Studio batches during upgrades. Updated supervisor code takes effect on next full launch.
+- A failed launch rolls back the two clean checkouts using Git reset --keep only at the expected commits. Changed files or unexpected heads block rollback. A transaction journal supports interrupted upgrades. A held release is skipped until U or a different release. Check the console if an update pauses. Existing independently started previews must be closed by their owner before supervised launch.
+- Managed state is in `%LOCALAPPDATA%\LocalLLMBridge\supervisor`. It stores the most recent fictional evaluation group, including accepted replies and diagnostics, and up to 60 range summaries in local JSON. The latest nine summaries are available through llm_status. Anyone with access to these files can read them. Use only fictional scenarios. No free chat, raw rejected replies, runtime keys or participant journal data belong there. To clear history while stopped, remove evaluation.json and history.json. Do not remove an unfinished transaction file.
+- On the next managed MCP connection an interrupted evaluation resumes at the first unfinished case with the same IDs, suite fingerprint and model. An in-flight case can be replayed. Cancellation is final. No automatic replay across revisions. New evaluations require a start_evaluation request. Keep the launcher open. A tunnel reconnect does not restart a ChatGPT turn.
 
 ## Paired evaluation
 
 Use **Compare models.cmd** instead of the ordinary shortcut for a comparison session. Quit the existing launcher first. With exactly one alternate chat model in LM Studio, comparison mode selects it automatically and displays its ID. Otherwise set LLM_COMPARE_MODEL to a specific installed alternate model before starting. LM Studio may load that model into memory. The normal Windows shortcut remains single-model with no override set.
 
-Only fictional private evaluations use both models. Start with first=1 and count=1 for a smoke test on each. Omit count for all cases. A group runs serially with a maximum of four jobs, each covering up to 100 cases. Save results before starting another group. Use related_jobs in the start response or llm_status to see all IDs. Job offsets are local to each job. Compare only matching ranges. Cancellation applies to the group. The original 100-case suite remains compatible. The desktop app and direct chat still use the primary model.
+Only fictional private evaluations use both models. Start with first=1 and count=1 for a smoke test on each. Omit count for all cases. A group runs serially with up to six jobs, each covering up to 100 cases. Save results before starting another group. Use related_jobs in the start response or llm_status to see all IDs. Job offsets are local to each job. Compare only matching ranges. Cancellation applies to the group. The original 100-case suite remains compatible. The desktop app and direct chat still use the primary model.
 
 ## Windows quick start for Hello Me
 
@@ -19,8 +31,8 @@ Use Node.js 22.13 or later, Windows PowerShell 5.1, a trusted checkout of each p
 - Starts Studio (4173), Vault (4174), Releases (4175) and Mobile (4176) separately on loopback. Opens the mobile preview. Reuses a preview with a matching home page. An existing preview keeps its own model settings.
 - Checks LM Studio on 1234. If offline, tries the installed lms CLI to start the daemon and loopback server. If the model is missing, tries to load the installed model. This does not download models. If automatic launch fails, start Local Server in LM Studio, then press R.
 - Checks the model listing, prints the suite revision and size, runs tunnel diagnostics and waits for readiness on 8097. A healthy listener already on 8097 is left alone. That alone cannot identify the running suite. Check llm_status from ChatGPT before testing.
-- O reopens the mobile preview. R retries startup. C edits credentials while disconnected. Q stops the launcher's previews and tunnel. Existing services and LM Studio stay running. Let evaluations finish before stopping. Jobs live only in the bridge process.
-- To refresh after code changes, quit the launcher, update the two trusted checkouts, then launch again. The shortcut never runs git pull automatically.
+- O reopens the mobile preview. R retries startup. C edits credentials while disconnected. Q stops the launcher's previews and tunnel. Existing services and LM Studio stay running. Let evaluations finish before stopping. Manual-mode jobs live only in the bridge process.
+- To refresh after code changes, quit the launcher, update the two trusted checkouts, then launch again. This is the default until you enable the supervisor.
 
 Windows stores the tunnel ID and an encrypted password in %LOCALAPPDATA%\LocalLLMBridge\hello-me.xml using Export-Clixml with Windows DPAPI. Treat this as private. Programs running as your Windows account can access it. The key passes through local process memory and the tunnel environment. The bridge removes control-plane variables before loading the suite. Do not share the file or enter credentials into a terminal prompt. With the launcher stopped, delete that file to forget the profile or repeat first-time setup. Revoke the key on Platform if exposed. The launcher does not need your LM Studio password with the default local setup.
 
@@ -49,7 +61,7 @@ The default check only lists models. Look for `reachable: true` and `model_avail
 node src/connect.mjs --hello-me --check
 ```
 
-Confirm `scenarios` is 200 (100 for older checkouts) and `suite_revision` is present. This fingerprint identifies the loaded source snapshot. It is separate from the Git commit ID.
+Confirm `scenarios` is 300 (100 or 200 for older checkouts) and `suite_revision` is present. This fingerprint identifies the loaded source snapshot. It is separate from the Git commit ID.
 
 5. In [Platform Tunnels](https://platform.openai.com/settings/organization/tunnels), create a dedicated tunnel for this bridge. Associate it with the ChatGPT workspace where you will install the plugin. Create a [runtime key](https://platform.openai.com/settings/organization/api-keys) with Tunnels Read and Use permissions. Keep the key on your computer. Never reuse another active service's tunnel ID.
 6. Launch exactly one client for this tunnel. By default the launcher looks for `..\TunnelClient\tunnel-client.exe` on Windows or `tunnel-client` on PATH on Linux/macOS.
@@ -129,9 +141,9 @@ Poll every 30–60 seconds while an evaluation is active. Read results in small 
 - One trusted operator per plugin and tunnel. Anyone with tool access can start jobs and retrieve their results. Do not connect a shared workspace without restricting access.
 - Inference runs locally. Tool inputs and retrieved outputs travel through OpenAI and become available in the chat. Use fictional data only. LM Studio and the tunnel client may have their own logs.
 - This program exposes no file, shell, arbitrary URL, model loading or journal tools. It rejects redirects, extra tool parameters and caller-provided system roles. It never requests model tools. The local provider and approved suite are trusted dependencies.
-- Only one batch or free-form request runs at a time. Four recent jobs are retained in memory. Starting a fifth evicts the oldest. A process restart, including a supervised restart, loses results. Cancellation cannot guarantee the model stops computing immediately.
-- The bridge keeps no transcript files. For the private suite it returns only replies accepted by the application. Failed cases have no raw rejected output. Timings include local request overhead.
-- Full runs can take a while. Start and poll separately to keep each tool call short. The bridge does not schedule future work or automatically resume interrupted jobs.
+- Only one batch or free-form request runs at a time. Four jobs or the current group, whichever is larger, fit in memory. Manual mode loses them on restart. Cancellation cannot guarantee the model stops computing immediately.
+- Manual mode keeps no transcript files. Managed storage is described above. For the private suite it returns only replies accepted by the application. Failed cases have no raw rejected output. Timings include local request overhead.
+- Full runs can take a while. Start and poll separately to keep each tool call short. Manual mode does not resume interrupted jobs.
 
 ## Troubleshooting
 

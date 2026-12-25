@@ -88,6 +88,8 @@ async function main(){
   const exe=resolve(process.env.TUNNEL_CLIENT_EXE||join(root,'..','TunnelClient','tunnel-client.exe'));
   const server=join(root,'src','server.mjs'),cfg=settings(),port=new URL(cfg.base).port||'80';
   const env={...environment(process.env),HELLO_ME_LOCAL_AI_MODEL:cfg.model,HELLO_ME_LOCAL_AI_PORT:port};
+  const managed=!!process.send&&!!process.env.BRIDGE_STATE_DIR;
+  const notify=message=>{if(managed&&process.connected)process.send(message);};
   const children=new Set();
   let stopping=false,busy=false,tunnel,opened=false,ready=false,monitor;
   function launch(file,args,cwd,vars,label){
@@ -97,6 +99,7 @@ async function main(){
     c.once('error',()=>console.log('Could not open '+label+'.'));
     c.once('close',code=>{
       children.delete(c);
+      if(!stopping&&!c.killed)notify({lost:label});
       if(!stopping&&!c.killed)console.log(label+' stopped ('+code+'). Press R to retry.');
     });
     return c;
@@ -106,6 +109,7 @@ async function main(){
     stopping=true;
     clearInterval(monitor);
     for(const c of children)if(alive(c))c.kill();
+    if(managed&&process.connected)process.disconnect();
     process.stdin.pause();
     if(process.stdin.isTTY)process.stdin.setRawMode(false);
     console.log('Stopped launcher services. Existing services and LM Studio were left alone.');
@@ -133,15 +137,17 @@ async function main(){
         const port=4173+i;
         try{
           const state=await preview(home,app,port,env,launch);
+          if(managed&&state!=='started')throw Error('Existing service left alone.');
           console.log(app.padEnd(10),local(port),state);
-          if(i===3&&!opened&&!stopping){opened=true;open();}
-        }catch(e){console.log(app+' unavailable: '+e.message);}
+          if(i===3&&!opened&&!stopping&&!process.env.BRIDGE_QUIET){opened=true;open();}
+        }catch(e){if(managed)throw e;console.log(app+' unavailable: '+e.message);}
       }));
       if(alive(tunnel)){
         console.log('This launcher already has a tunnel. Quit before changing credentials.');
         return;
       }
       if(await occupied(8097)){
+        if(managed)throw Error('Port 8097 is already occupied.');
         const ok=await http(local(8097)+'/readyz');
         console.log(ok?'Port 8097 already reports ready. No duplicate tunnel started.':'Port 8097 is occupied but not ready. Close the old bridge, then press R.');
         return;
@@ -152,6 +158,7 @@ async function main(){
       let auth;
       try{auth=await credentials(root,edit);}
       catch{throw Error('Windows could not open the saved connection. Press C to set it up again.');}
+      if(!auth&&managed)throw Error('Complete setup in Start Hello Me first.');
       if(!auth){console.log('Previews only. Press C to connect.');return;}
       if(stopping)return;
       await modelReady(localClient(cfg),Number(port),cfg.model,cli);
@@ -166,6 +173,11 @@ async function main(){
       console.log('Model     ',check.model,' | '+check.scenarios+' scenarios | revision',check.suite_revision);
       if(stopping)return;
       const vars=tunnelEnv(env,home,server,auth,cfg.token);
+      if(managed){
+        if(check.model!=='qwen3.5-9b'||check.scenarios!==300||check.comparison_model||
+          (process.env.BRIDGE_EXPECT&&check.suite_revision!==process.env.BRIDGE_EXPECT))throw Error('Expected release, suite or model mismatch.');
+        vars.MCP_COMMAND+=' --managed';
+      }
       if(process.argv.includes('--compare')){
         const other=(await localClient(cfg).models()).filter(m=>m!==cfg.model&&!/embed|cloud|rerank/i.test(m));
         const compare=cfg.compare||(other.length===1?other[0]:null);
@@ -187,13 +199,19 @@ async function main(){
         const now=alive(tunnel)&&await http(local(8097)+'/readyz');
         if(stopping)return;
         if(now!==ready)console.log(now?'READY    Tunnel connected. Keep this window open.':'Tunnel disconnected. Waiting for reconnection.');
+        if(now!==ready)notify({ready:now,revision:check.suite_revision,model:check.model});
         ready=now;
       };
       console.log('Connecting the tunnel...');
       await checkReady();
       monitor=setInterval(checkReady,3000);
-    }catch(e){console.log(e.message);}
-    finally{busy=false;if(!stopping)console.log('\nO  Open app    R  Retry    C  Connection setup    Q  Stop and quit\n');}
+    }catch(e){console.log(e.message);notify({failed:true});}
+    finally{busy=false;if(!stopping&&!managed)console.log('\nO  Open app    R  Retry    C  Connection setup    Q  Stop and quit\n');}
+  }
+  if(managed){
+    process.on('disconnect',stop);
+    process.on('message',m=>{if(m==='quit')stop();if(m==='open')open();});
+    return start();
   }
   if(process.stdin.isTTY)process.stdin.setRawMode(true);
   process.stdin.on('data',buf=>{

@@ -8,5 +8,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node.exe src\desktop.mjs
+node.exe src\supervisor.mjs
 if errorlevel 1 pause
