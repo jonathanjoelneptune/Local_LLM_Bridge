@@ -4,6 +4,22 @@ A private, single-operator MCP server for LM Studio. Run it on the computer host
 
 The public project includes a three-conversation demo. An optional trusted Hello, Me. checkout supplies the separate 100-conversation evaluation, including the actual companion message builder and response validation. Those private files stay outside this repository.
 
+## Windows quick start for Hello Me
+
+Open **Start Hello Me.cmd** in File Explorer. The first launch asks for your dedicated tunnel ID and restricted runtime key in a separate Windows window. Check the desktop shortcut option and choose **Save and start**. On later launches open **Start Hello Me** on your desktop. Keep the service window open. No pasted PowerShell commands, script policy changes or npm install are needed after installation.
+
+Use Node.js 22.13 or later, Windows PowerShell 5.1, a trusted checkout of each project, and LM Studio with qwen3.5-9b already installed. The default layout has Local_LLM_Bridge, hello-me and TunnelClient side by side under one directory. Use simple paths without spaces for the checkouts. Configure a dedicated tunnel and plugin as described below once. The launcher enables chat and the private evaluation suite for that plugin.
+
+- Starts Studio (4173), Vault (4174), Releases (4175) and Mobile (4176) separately on loopback. Opens the mobile preview. Reuses a preview with a matching home page. An existing preview keeps its own model settings.
+- Checks LM Studio on 1234. If offline, tries the installed lms CLI to start the daemon and loopback server. If the model is missing, tries to load the installed model. This does not download models. If automatic launch fails, start Local Server in LM Studio, then press R.
+- Checks the model listing, prints the 100-case suite revision, runs tunnel diagnostics and waits for readiness on 8097. A healthy listener already on 8097 is left alone. That alone cannot identify the running suite. Check llm_status from ChatGPT before testing.
+- O reopens the mobile preview. R retries startup. C edits credentials while disconnected. Q stops the launcher's previews and tunnel. Existing services and LM Studio stay running. Let evaluations finish before stopping. Jobs live only in the bridge process.
+- To refresh after code changes, quit the launcher, update the two trusted checkouts, then launch again. The shortcut never runs git pull automatically.
+
+Windows stores the tunnel ID and an encrypted password in %LOCALAPPDATA%\LocalLLMBridge\hello-me.xml using Export-Clixml with Windows DPAPI. Treat this as private. Programs running as your Windows account can access it. The key passes through local process memory and the tunnel environment. The bridge removes control-plane variables before loading the suite. Do not share the file or enter credentials into a terminal prompt. With the launcher stopped, delete that file to forget the profile or repeat first-time setup. Revoke the key on Platform if exposed. The launcher does not need your LM Studio password with the default local setup.
+
+Optional overrides are HELLO_ME_DIR, TUNNEL_CLIENT_EXE, LMS_EXE, LLM_MODEL and LLM_PORT. Choose only trusted binaries. The standard launcher assumes the Hello Me preview can reach LM Studio without a bearer token. It does not provision authentication for preview services.
+
 ## Windows quick start
 
 1. Install [Node.js](https://nodejs.org/), [Git](https://git-scm.com/) and the [official tunnel client](https://github.com/openai/tunnel-client/releases/latest). Keep the tunnel client binary outside this checkout. If it is already installed, reuse the executable.
