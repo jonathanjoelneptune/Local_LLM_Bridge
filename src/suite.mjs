@@ -21,10 +21,14 @@ export async function loadSuite(root=process.env.HELLO_ME_DIR){
     }
     const conversations=expanded||original;
     if(expanded){
-      check(expanded.length===200&&original.length===100&&original.every((s,i)=>s===expanded[i]));
+      check([200,300].includes(expanded.length)&&original.length===100&&original.every((s,i)=>s===expanded[i]));
       digest.update((await readFile(path('scripts/new-conversations.mjs'),'utf8')).replaceAll('\r\n','\n'));
     }
-    check([100,200].includes(conversations.length)&&conversations.every((s,i)=>s.id===i+1&&
+    if(expanded?.length===300){
+      check(expanded.slice(200).every(s=>s.tone==='chat'));
+      digest.update((await readFile(path('scripts/friendship.mjs'),'utf8')).replaceAll('\r\n','\n'));
+    }
+    check([100,200,300].includes(conversations.length)&&conversations.every((s,i)=>s.id===i+1&&
       ['discovery','second','third','criterion','focus'].every(k=>typeof s[k]==='string'&&s[k].length<=2000)));
     check(typeof reviewSignals==='function'&&typeof companionReply==='function');
     return {conversations,reviewSignals,companionReply,revision:digest.digest('hex').slice(0,16)};
@@ -35,7 +39,7 @@ export async function loadSuite(root=process.env.HELLO_ME_DIR){
 // supplies only the fixed transport. It cannot follow a model-supplied URL.
 export async function play(s,job,suite,client,record){
   const config={local:{provider:'local',url:client.url,model:job.model}};
-  const base={destination:new URL(client.url).origin,model:job.model,area:'myself',tone:'listen',discovery:s.discovery};
+  const base={destination:new URL(client.url).origin,model:job.model,area:'myself',tone:s.tone==='chat'?'chat':'listen',discovery:s.discovery};
   const turns=[],diagnostics=[],started=performance.now(),history=[];
   let failure='validation',follow=null;
   const send=async(url,opts)=>{

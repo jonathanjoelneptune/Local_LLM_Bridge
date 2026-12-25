@@ -161,7 +161,7 @@ async function main(){
           {cwd:root,env:{...env,...(cfg.token?{LLM_TOKEN:cfg.token}:{})},timeout:22000,windowsHide:true});
         check=JSON.parse(p.stdout);
       }catch{throw Error('Bridge check failed. Check the model and Hello Me folder, then press R.');}
-      if(![100,200].includes(check.scenarios)||!check.suite_revision||!check.model_available||!check.chat_enabled)
+      if(![100,200,300].includes(check.scenarios)||!check.suite_revision||!check.model_available||!check.chat_enabled)
         throw Error('Expected a compatible Hello Me suite and chat. Update both checkouts and retry.');
       console.log('Model     ',check.model,' | '+check.scenarios+' scenarios | revision',check.suite_revision);
       if(stopping)return;
