@@ -21,13 +21,13 @@ export function safeError(error){
 export function localClient(config,transport=fetch){
   const {base,model,token}=config;
   const url=base+'/chat/completions';
-  async function request(payload,signal,timeout){
+  async function request(payload,signal,timeout,native=false){
     const headers={'Content-Type':'application/json'};
     if(token)headers.Authorization='Bearer '+token;
     const deadline=AbortSignal.timeout(timeout);
     const combined=signal?AbortSignal.any([signal,deadline]):deadline;
     try{
-      const response=await transport(payload?url:base+'/models',{
+      const response=await transport(native?new URL('/api/v1/models',base).href:payload?url:base+'/models',{
         method:payload?'POST':'GET',headers,redirect:'error',signal:combined,
         body:payload?JSON.stringify(payload):undefined
       });
@@ -73,5 +73,18 @@ export function localClient(config,transport=fetch){
     const tokens=data.usage?.completion_tokens;
     return {text,ms:Math.round(performance.now()-start),tokens:Number.isSafeInteger(tokens)&&tokens>=0?tokens:null};
   }
-  return {models,ready,complete,url};
+  async function residency(){
+    if(!config.trial)return null;
+    try{
+      const data=await request(null,null,3000,true);
+      const number=n=>Number.isSafeInteger(n)&&n>=0?n:null;
+      return [model,config.trial].map(id=>{
+        const m=data.models.find(x=>x.key===id||x.loaded_instances?.some(i=>i.id===id));
+        if(!m)return null;
+        return {model:id,bytes:number(m.size_bytes),quantization:/^[A-Z0-9_]{1,16}$/.test(m.quantization?.name)?m.quantization.name:null,
+          instances:m.loaded_instances.slice(0,4).map(({config:c})=>({context:number(c?.context_length),parallel:number(c?.parallel)}))};
+      });
+    }catch{return null;}
+  }
+  return {models,ready,complete,url,residency};
 }

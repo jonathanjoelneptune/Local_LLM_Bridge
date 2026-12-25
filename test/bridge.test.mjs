@@ -190,3 +190,13 @@ test('pinned trial is isolated from normal jobs, preview requests and demo',asyn
  assert.throws(()=>settings({LLM_TRIAL_MODEL:'remote-cloud'}));
  assert.throws(()=>settings({LLM_TRIAL_MODEL:'abc',LLM_COMPARE_MODEL:'def'}));
 });
+
+test('status exposes only pinned residency metadata and tolerates older servers',async()=>{
+ const config=settings({LLM_TRIAL_MODEL:'candidate'});
+ const client=localClient(config,async url=>{
+   assert.equal(url,'http://127.0.0.1:1234/api/v1/models');
+   return Response.json({models:[{key:'candidate',size_bytes:99,quantization:{name:'Q4_K_M'},loaded_instances:[{id:'private',config:{context_length:8192,parallel:1,path:'private'}}]},{key:'other'}]});
+ });
+ assert.deepEqual(await client.residency(),[null,{model:'candidate',bytes:99,quantization:'Q4_K_M',instances:[{context:8192,parallel:1}]}]);
+ assert.equal(await localClient(config,modelList).residency(),null);
+});
