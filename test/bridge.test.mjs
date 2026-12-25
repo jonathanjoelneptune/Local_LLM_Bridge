@@ -96,7 +96,7 @@ test('three provider failures stop the run without forwarding error bodies',asyn
   assert.doesNotMatch(JSON.stringify(await bridge.call('get_results',{job_id})),/private/);
 });
 test('invalid output, tool calls, missing models, oversized and malformed responses fail closed',async()=>{
-  for(const reply of [()=>Response.json({choices:[{finish_reason:'stop',message:{content:'bad',tool_calls:[]}}]}),
+  for(const reply of [()=>Response.json({choices:[{finish_reason:'stop',message:{content:'bad',tool_calls:[{}]}}]}),
     ()=>new Response('bad'),()=>new Response('x'.repeat(524289)),()=>answer('')]){
     await assert.rejects(localClient(cfg,reply).complete([]));
   }
@@ -127,4 +127,15 @@ test('standalone demo is explicit and cannot silently replace a missing suite',a
   assert.equal((await finish(bridge,job_id)).completed,3);
   assert.equal((await bridge.call('performance_diagnostics',{job_id})).responses,9);
   await assert.rejects(bridge.call('start_evaluation',{request_id:'other',first:4,suite:'demo'}));
+});
+
+test('plain text may have empty tool metadata but never calls or a cut-off answer',async()=>{
+  const run=(extra,finish_reason='stop')=>localClient(cfg,()=>Response.json({
+    choices:[{finish_reason,message:{content:'Ready',...extra}}]
+  })).complete([]);
+  for(const tool_calls of [null,[]])assert.equal((await run({tool_calls})).text,'Ready');
+  for(const tool_calls of [false,{},'',[{}]])await assert.rejects(run({tool_calls}),/tool or function/);
+  await assert.rejects(run({function_call:{}}),/tool or function/);
+  await assert.rejects(run({refusal:'Declined'}),/refusal/);
+  await assert.rejects(run({tool_calls:[]},'length'),/token limit/);
 });

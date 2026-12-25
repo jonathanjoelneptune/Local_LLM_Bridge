@@ -90,7 +90,7 @@ export function createBridge(config,suite,transport){
     if(name==='llm_status'){
       let reachable=false,model_available=false;
       try{model_available=(await client.models()).includes(config.model);reachable=true;}catch{}
-      return {version:'0.1.1',reachable,model_available,model:config.model,chat_enabled:config.chat,
+      return {version:'0.1.2',reachable,model_available,model:config.model,chat_enabled:config.chat,
         suite_revision:suite?.revision??null,scenarios:suite?.conversations.length??0,
         busy:!!active,jobs:[...jobs.values()].map(status)};
     }

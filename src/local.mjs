@@ -58,7 +58,12 @@ export function localClient(config,transport=fetch){
     const start=performance.now();
     const data=await request({model,messages,temperature,max_tokens,stream:false},signal,timeout);
     const choice=data?.choices?.[0];
-    check(choice?.finish_reason==='stop'&&!choice.message?.refusal&&!choice.message?.tool_calls&&!choice.message?.function_call,'Incomplete or non-text response');
+    check(choice?.finish_reason!=='length','Reply reached the token limit');
+    check(choice?.finish_reason==='stop','Model did not finish with stop');
+    const message=choice.message;
+    check(message && !message.refusal,'Missing message or refusal');
+    const calls=message.tool_calls;
+    check((calls==null || (Array.isArray(calls)&&calls.length===0)) && message.function_call==null,'Unexpected tool or function call');
     const text=choice.message.content;
     check(typeof text==='string'&&text.trim()&&text.length<=8000,'Invalid text response');
     const tokens=data.usage?.completion_tokens;

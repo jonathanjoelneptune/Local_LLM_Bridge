@@ -1,4 +1,4 @@
-# Local LLM Bridge v0.1.1
+# Local LLM Bridge v0.1.2
 
 A private, single-operator MCP server for LM Studio. Run it on the computer hosting the model. It uses Node.js 22 or later, has no npm dependencies and opens no inbound port. The OpenAI tunnel client supervises the bridge over standard input and output. The bridge talks to a single model on IPv4 loopback.
 
