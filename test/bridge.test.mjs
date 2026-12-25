@@ -209,3 +209,14 @@ test('status exposes only pinned residency metadata and tolerates older servers'
  assert.deepEqual(await client.residency(),[null,{model:'candidate',bytes:99,quantization:'Q4_K_M',instances:[{context:8192,parallel:1}]}]);
  assert.equal(await localClient(config,modelList).residency(),null);
 });
+
+test('only the managed companion pair requests direct responses',async()=>{
+  const managed=settings({LLM_TRIAL_MODEL:'gemma-4-26b-a4b-it'});
+  for(const c of [cfg,managed,{...managed,model:managed.trial},{...managed,model:'other'}]){
+    let sent;
+    await localClient(c,async(_,options)=>{sent=JSON.parse(options.body);return answer('Ready');}).complete([{role:'user',content:'Ready?'}]);
+    assert.equal(sent.reasoning_effort,c.trial&&c.model!=='other'?'none':undefined);
+    assert.equal(sent.max_tokens,768);
+    assert.equal(sent.temperature,0.65);
+  }
+});

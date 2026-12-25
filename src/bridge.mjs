@@ -138,7 +138,7 @@ export function createBridge(config,suite,transport,db=null){
     if(name==='llm_status'){
       let reachable=false,model_available=false;
       try{model_available=(await client.models()).includes(config.model);reachable=true;}catch{}
-      return {version:'0.2.13',reachable,model_available,model:config.model,chat_enabled:config.chat,
+      return {version:'0.2.14',reachable,model_available,model:config.model,chat_enabled:config.chat,
         residency:reachable?await client.residency():null,trial_model:config.trial||null,comparison_model:config.compare||null,suite_revision:suite?.revision??null,scenarios:suite?.conversations.length??0,
         managed:!!db,...(db?{history:(db.read('history.json')||[]).slice(0,9)}:{}),busy:!!active,jobs:[...jobs.values()].map(status)};
     }
