@@ -1,4 +1,4 @@
-# Local LLM Bridge v0.2.11
+# Local LLM Bridge v0.2.12
 
 A private, single-operator MCP server for LM Studio. Run it on the computer hosting the model. It uses Node.js 22 or later, has no npm dependencies and opens no inbound port. The OpenAI tunnel client supervises the bridge over standard input and output. The bridge talks to a single model on IPv4 loopback.
 
@@ -158,6 +158,10 @@ Poll every 30–60 seconds while an evaluation is active. Read results in small 
 
 See [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels), [tunnel-client configuration](https://github.com/openai/tunnel-client/blob/master/docs/configuration.md), [LM Studio compatibility](https://lmstudio.ai/docs/developer/openai-compat) and [verification notes](VERIFICATION.md).
 
-### Variable-length suite (0.2.11)
+### Variable-length suite (0.2.12)
 
 For compatibility with the installed supervisor, release.json declares 300 fixed scenarios and 100 adaptiveScenarios. The managed desktop verifies 400 total and the combined fingerprint. Omit count to run all four ranges on the primary model. Each adaptive case uses 8–15 replies with a bounded rolling window. The trusted suite selects fictional follow-ups from response cues. Check inputs and branches alongside turns for IDs 301–400. A restarted case starts from its opening. Never treat an accepted response as proof of accuracy.
+
+### Pinned trial model
+
+An optional trialModel in a managed release, or LLM_TRIAL_MODEL in standalone mode, enables a separate fictional Hello Me evaluation on one locally installed model. Check trial_model in llm_status. Only start_evaluation requests with the reserved trial- request ID prefix use that model. An unconfigured trial fails closed. Callers cannot supply a model path, endpoint or identifier. Other batches, chat and previews retain the primary model. Comparison mode is separate. Do not run app inference concurrently on memory-constrained machines.

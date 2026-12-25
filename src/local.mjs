@@ -11,7 +11,9 @@ export function settings(env=process.env){
   check(safeId(model)&&!/cloud/i.test(model),'Invalid local model ID');
   const compare=env.LLM_COMPARE_MODEL||'';
   check(!compare||(safeId(compare)&&compare!==model&&!/cloud|embed/i.test(compare)),'Invalid comparison model');
-  return {...(compare?{compare}:{}),base:'http://127.0.0.1:'+port+'/v1',model,token:env.LLM_TOKEN||'',chat:env.BRIDGE_CHAT==='1'};
+  const trial=env.LLM_TRIAL_MODEL||'';
+  check(!trial||(!compare&&safeId(trial)&&trial!==model&&!/cloud|embed|rerank/i.test(trial)),'Invalid trial model');
+  return {...(trial?{trial}:{}),...(compare?{compare}:{}),base:'http://127.0.0.1:'+port+'/v1',model,token:env.LLM_TOKEN||'',chat:env.BRIDGE_CHAT==='1'};
 }
 export function safeError(error){
   return error instanceof BridgeError ? error.message : 'Operation failed';

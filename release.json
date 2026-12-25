@@ -1,1 +1,1 @@
-{"hello":"5180ffa7797be18d2e7cd728615acc7f790bf652","revision":"596184c2cb500ffb","model":"qwen3.5-9b","scenarios":300,"adaptiveScenarios":100}
+{"hello":"5180ffa7797be18d2e7cd728615acc7f790bf652","revision":"596184c2cb500ffb","model":"qwen3.5-9b","scenarios":300,"adaptiveScenarios":100,"trialModel":"gemma-4-26b-a4b-it"}

@@ -170,3 +170,23 @@ test('comparison uses ordered ranges and only the selected local models',async()
  await assert.rejects(bridge.call('compare_runs',{before:ids[0],after:ids[1]}));
  assert.throws(()=>settings({LLM_COMPARE_MODEL:'embedding'}));
 });
+test('pinned trial is isolated from normal jobs, preview requests and demo',async()=>{
+ const cfg=settings({LLM_MODEL:'normal',LLM_TRIAL_MODEL:'candidate',BRIDGE_CHAT:'1'});
+ const seen=[];
+ const bridge=createBridge(cfg,suite,async(url,opts)=>{
+  if(url.endsWith('/models'))return Response.json({data:[{id:'normal'},{id:'candidate'}]});
+  seen.push(JSON.parse(opts.body).model);return answer('Reply '+seen.length);
+ });
+ assert.equal((await bridge.call('llm_status')).trial_model,'candidate');
+ for(const request_id of ['trial-first','regular']){
+  const j=await bridge.call('start_evaluation',{request_id,count:1,suite:'hello_me'});
+  assert.equal(j.model,request_id==='regular'?'normal':'candidate');
+  assert.equal((await finish(bridge,j.job_id)).completed,1);
+ }
+ await bridge.call('run_inference',{prompt:'Fictional sample'});
+ assert.deepEqual(seen,['candidate','candidate','candidate','normal','normal','normal','normal']);
+ await assert.rejects(bridge.call('start_evaluation',{request_id:'trial-x',suite:'demo'}));
+ await assert.rejects(createBridge(settings({}),suite).call('start_evaluation',{request_id:'trial-x'}));
+ assert.throws(()=>settings({LLM_TRIAL_MODEL:'remote-cloud'}));
+ assert.throws(()=>settings({LLM_TRIAL_MODEL:'abc',LLM_COMPARE_MODEL:'def'}));
+});
