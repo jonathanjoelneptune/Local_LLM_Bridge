@@ -101,3 +101,21 @@ test('real Git pair fast forwards and rolls back, preserving dirty files',async 
  await assert.rejects(proposal(dirs,local),/clean main/);
  assert.equal(readFileSync(join(dirs[1],'notes.txt'),'utf8'),'local edit');
 });
+
+test('resume saved suite execution error at the first unfinished case and preserve completed rows',async t=>{
+ const db=storage(temp(t)),seen=[];
+ const flaky={...db,write(name,d){
+    if(name==='evaluation.json'&&d.jobs[0].state==='running'&&d.jobs[0].rows.length===1)throw Error('test');
+    db.write(name,d);
+ }};
+ const first=createBridge(cfg,suite,transport,flaky);
+ const {job_id}=await first.call('start_evaluation',{request_id:'original'});
+ await waitFor(()=>!db.read('activity.lock'));
+ assert.equal((await first.call('evaluation_status',{job_id})).state,'failed');
+ const second=createBridge(cfg,{...suite,companionReply:async x=>{seen.push(x.discovery);return x.discovery;}},transport,db);
+ const args={request_id:'resume-failed-original'};
+ assert.equal((await second.call('start_evaluation',args)).job_id,job_id);
+ await waitFor(()=>!db.read('activity.lock'));
+ assert.equal((await second.call('start_evaluation',args)).completed,3);
+ assert.deepEqual(seen,['Test 2','Test 2','Test 2','Test 3','Test 3','Test 3']);
+});

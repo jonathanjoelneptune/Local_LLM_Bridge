@@ -11,7 +11,13 @@ export function storage(dir){
   }
   function write(name,data){
     const target=join(dir,name),tmp=target+'.'+randomUUID()+'.tmp';
-    try{writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:'wx'});renameSync(tmp,target);}
+    try{writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:'wx'});for(let i=0;;i++){
+      try{renameSync(tmp,target);break;}
+      catch(e){
+        if(!['EBUSY','EACCES','EPERM'].includes(e.code)||i>=4)throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20*(2**i));
+      }
+    }}
     finally{rmSync(tmp,{force:true});}
   }
   function remove(name){rmSync(join(dir,name),{force:true});}
