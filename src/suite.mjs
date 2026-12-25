@@ -1,0 +1,54 @@
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {check} from './local.mjs';
+
+// Optional trusted local checkout. No tool can specify paths or fetch code.
+export async function loadSuite(root=process.env.HELLO_ME_DIR){
+  if(!root)return null;
+  const path=relative=>resolve(root,relative);
+  try{
+    const digest=createHash('sha256');
+    for(const file of ['scripts/conversations-100.mjs','scripts/companion-review.mjs','apps/intelligence/companion.mjs','apps/intelligence/contract.mjs','apps/intelligence/provider.mjs']){
+      digest.update((await readFile(path(file),'utf8')).replaceAll('\r\n','\n'));
+    }
+    const {conversations,reviewSignals}=await import(pathToFileURL(path('scripts/conversations-100.mjs')));
+    const {companionReply}=await import(pathToFileURL(path('apps/intelligence/companion.mjs')));
+    check(conversations.length===100&&conversations.every((s,i)=>s.id===i+1&&
+      ['discovery','second','third','criterion','focus'].every(k=>typeof s[k]==='string'&&s[k].length<=2000)));
+    check(typeof reviewSignals==='function'&&typeof companionReply==='function');
+    return {conversations,reviewSignals,companionReply,revision:digest.digest('hex').slice(0,16)};
+  }catch{return null;}
+}
+
+// Reuse the application's message builder and response validator. The bridge
+// supplies only the fixed transport. It cannot follow a model-supplied URL.
+export async function play(s,job,suite,client,record){
+  const config={local:{provider:'local',url:client.url,model:job.model}};
+  const base={destination:new URL(client.url).origin,model:job.model,area:'myself',tone:'listen',discovery:s.discovery};
+  const turns=[],started=performance.now(),history=[];
+  let failure='validation',follow=null;
+  const send=async(url,opts)=>{
+    check(url===client.url&&opts.method==='POST');
+    const body=JSON.parse(opts.body);
+    check(body.model===job.model&&body.stream===false&&!body.tools);
+    try{
+      const reply=await client.complete(body.messages,AbortSignal.any([job.controller.signal,opts.signal]),body);
+      record(reply);
+      return Response.json({choices:[{finish_reason:'stop',message:{content:reply.text}}]});
+    }catch(error){failure='provider';throw error;}
+  };
+  for(const answer of [s.second,s.third,null]){
+    if(job.controller.signal.aborted)break;
+    job.turn=turns.length+1;
+    try{
+      const question=await suite.companionReply({...base,follow,...(history.length?{history:[...history]}:{})},config,send,job.controller.signal);
+      turns.push(question);
+      if(follow)history.push(follow);
+      follow={question,answer};
+    }catch{break;}
+  }
+  return {...s,turns,complete:turns.length===3,milliseconds:Math.round(performance.now()-started),
+    failure:turns.length===3?null:failure};
+}

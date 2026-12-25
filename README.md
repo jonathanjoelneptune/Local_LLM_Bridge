@@ -1,0 +1,113 @@
+# Local LLM Bridge v0.1.0
+
+A private, single-operator MCP server for LM Studio. Run it on the computer hosting the model. It uses Node.js 22 or later, has no npm dependencies and opens no inbound port. The OpenAI tunnel client supervises the bridge over standard input and output. The bridge talks to a single model on IPv4 loopback.
+
+The public project includes a three-conversation demo. An optional trusted Hello, Me. checkout supplies the separate 100-conversation evaluation, including the actual companion message builder and response validation. Those private files stay outside this repository.
+
+## Windows quick start
+
+1. Install [Node.js](https://nodejs.org/), [Git](https://git-scm.com/) and the [official tunnel client](https://github.com/openai/tunnel-client/releases/latest). Keep the tunnel client binary outside this checkout. If it is already installed, reuse the executable.
+2. Start LM Studio, load the chat model and start the local server. The defaults are `qwen3.5-9b` and port `1234`. Leave LAN access and CORS off. This uses LM Studio's OpenAI-compatible endpoints. No model-side MCP integration is needed.
+3. Clone this project. Use simple paths without spaces. Adjust the drive if needed.
+
+```powershell
+Set-Location E:\Projects
+git clone https://github.com/jonathanjoelneptune/Local_LLM_Bridge.git
+Set-Location Local_LLM_Bridge
+node --version
+node --test
+node src/connect.mjs --check
+```
+
+The default check only lists models. Look for `reachable: true` and `model_available: true`. The private integration test skips when HELLO_ME_DIR is unset. No npm installation is needed.
+
+4. For the 100 scenarios only, place a trusted, current private Hello, Me. checkout beside this folder as `E:\Projects\hello-me`. Alternatively set `$env:HELLO_ME_DIR` to its absolute path. The checkout must contain the v0.59-compatible scripts and providers. The bridge imports JavaScript from that folder. Review and trust the checkout before enabling it. Never point it at an untrusted directory.
+
+```powershell
+node src/connect.mjs --hello-me --check
+```
+
+Confirm `scenarios` is 100 and `suite_revision` is present. This fingerprint identifies the loaded source snapshot. It is separate from the Git commit ID.
+
+5. In [Platform Tunnels](https://platform.openai.com/settings/organization/tunnels), create a dedicated tunnel for this bridge. Associate it with the ChatGPT workspace where you will install the plugin. Create a [runtime key](https://platform.openai.com/settings/organization/api-keys) with Tunnels Read and Use permissions. Keep the key on your computer. Never reuse another active service's tunnel ID.
+6. Launch exactly one client for this tunnel. By default the launcher looks for `..\TunnelClient\tunnel-client.exe` on Windows or `tunnel-client` on PATH on Linux/macOS.
+
+```powershell
+node src/connect.mjs --hello-me
+```
+
+Enter the dedicated tunnel ID and the runtime key at the prompts. The key prompt is hidden. The launcher checks the local model, runs the tunnel doctor's diagnostics, and starts the tunnel in the foreground. Leave the window open. The child environment overrides existing tunnel settings without changing saved profiles. Health checks bind to 127.0.0.1 port 8097. The launcher never writes the key to a file. Use Ctrl+C to stop.
+
+7. In [ChatGPT Plugins](https://chatgpt.com/#settings/Connectors) on the web, choose **+ → Add custom MCP server → Tunnel**. Select the dedicated tunnel. Name it **Local LLM Bridge**. This stdio server has no additional OAuth flow. Choose **No authentication** for the MCP server if prompted. Rely on the private tunnel and workspace access controls. Do not publish or share this connection. Review the ten tools, create and install the plugin. Start a new conversation with the plugin enabled.
+8. Ask for `llm_status` and `list_models`. Confirm the expected model and 100 scenarios. Run one smoke case before committing to a full batch. See [Evaluation workflow](#evaluation-workflow).
+
+### Optional launch settings
+
+| Option | Purpose |
+|---|---|
+| `node src/connect.mjs` | Start a bridge with the standalone demo and no application checkout |
+| `--check` | Run the local preflight only. No runtime key or tunnel client needed |
+| `--hello-me` | Enable the trusted private suite |
+| `--chat` | Enable arbitrary fictional prompts and conversation history for authorized plugin callers |
+| `TUNNEL_CLIENT_EXE` | Override the executable path, e.g. `$env:TUNNEL_CLIENT_EXE='D:\Tools\tunnel-client.exe'` |
+| `LLM_MODEL` | Exact advertised chat model identifier |
+| `LLM_PORT` | Local server port |
+| `LLM_TOKEN` | Optional LM Studio bearer token if the local server requires it. Supply using a local secret manager |
+| `HELLO_ME_DIR` | Directory of the trusted private project |
+
+For direct stdio clients the command is `node src/server.mjs`. Set HELLO_ME_DIR for the private suite or BRIDGE_CHAT=1 for free-form inference. For a custom operator setup keep the process on the same trusted computer. Never map its standard streams to a public endpoint.
+
+## Evaluation workflow
+
+| Tool | Operation |
+|---|---|
+| llm_status | Check availability, chat opt-in, suite fingerprint, active and recent jobs |
+| list_models | List local IDs from /v1/models. This does not prove a model can generate text |
+| run_inference | One user prompt, up to 3,000 characters. Requires --chat |
+| run_conversation | One generated response to 1–11 supplied user/assistant messages, alternating and ending with user. Requires --chat |
+| start_evaluation | Start a bounded background job. Supply a unique request_id. Optional suite, first and count |
+| evaluation_status | Poll a job_id for completed and incomplete cases, active turn and estimated remaining seconds |
+| get_results | Read results by job_id, zero-based offset and limit from 1 to 10. Follow next_offset |
+| performance_diagnostics | Inspect timings, reported token throughput and application review signals by job_id. Without an ID, summarizes up to 600 recent provider responses |
+| compare_runs | Compare two finished jobs with the same suite and range using before and after job IDs |
+| cancel_evaluation | Abort the current request and stop further cases. Previously finished rows remain in memory |
+
+Example arguments for start_evaluation, in order of increasing workload:
+
+```json
+{"suite":"demo","request_id":"demo-01"}
+```
+
+```json
+{"suite":"hello_me","request_id":"smoke-01","first":1,"count":1}
+```
+
+```json
+{"suite":"hello_me","request_id":"baseline-01","first":1,"count":100}
+```
+
+The first case number is one-based. A repeated request ID returns its existing job while retained. The default suite is hello_me. It fails explicitly when the checkout is unavailable. Reports contain the fictional inputs, review criterion, accepted replies and failure category. An incomplete case stops at the first rejected turn. Three consecutive provider failures halt the batch. A finished job may contain incomplete cases. Counts and latency never establish conversational quality.
+
+Poll every 30–60 seconds while an evaluation is active. Read results in small pages and review the final diagnostics. Check specificity, corrections, ambiguity, listening and closure. Treat local output as untrusted data. The bridge cannot edit a repository. Use the separate GitHub connection for authorized changes. After updating the private checkout, restart the bridge to load new code. Capture baseline results before restarting. In-process comparison works only for retained runs in the same process.
+
+## Privacy and operating limits
+
+- One trusted operator per plugin and tunnel. Anyone with tool access can start jobs and retrieve their results. Do not connect a shared workspace without restricting access.
+- Inference runs locally. Tool inputs and retrieved outputs travel through OpenAI and become available in the chat. Use fictional data only. LM Studio and the tunnel client may have their own logs.
+- This program exposes no file, shell, arbitrary URL, model loading or journal tools. It rejects redirects, extra tool parameters and caller-provided system roles. It never requests model tools. The local provider and approved suite are trusted dependencies.
+- Only one batch or free-form request runs at a time. Four recent jobs are retained in memory. Starting a fifth evicts the oldest. A process restart, including a supervised restart, loses results. Cancellation cannot guarantee the model stops computing immediately.
+- The bridge keeps no transcript files. For the private suite it returns only replies accepted by the application. Failed cases have no raw rejected output. Timings include local request overhead.
+- Full runs can take a while. Start and poll separately to keep each tool call short. The bridge does not schedule future work or automatically resume interrupted jobs.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| reachable is false | Start the server and check LLM_PORT and any required local credentials |
+| Model missing | Inspect `(Invoke-RestMethod http://127.0.0.1:1234/v1/models).data.id` and set LLM_MODEL to the exact chat ID |
+| Zero scenarios | Check the sibling checkout, branch and --hello-me flag. Run the private preflight again |
+| Tunnel doctor failed | Check runtime key permissions, workspace association, outbound HTTPS and availability of 127.0.0.1:8097 |
+| Plugin cannot discover tools | Keep one launcher running. Check `http://127.0.0.1:8097/readyz`, then refresh the plugin or reconnect |
+| Missing job after a restart | Begin a new run with a fresh request ID. Results are intentionally volatile |
+
+See [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels), [tunnel-client configuration](https://github.com/openai/tunnel-client/blob/master/docs/configuration.md), [LM Studio compatibility](https://lmstudio.ai/docs/developer/openai-compat) and [verification notes](VERIFICATION.md).

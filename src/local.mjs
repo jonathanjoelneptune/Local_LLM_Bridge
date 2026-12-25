@@ -1,0 +1,68 @@
+// All downstream traffic stays on the operator's fixed IPv4 loopback endpoint.
+export class BridgeError extends Error {}
+export function check(condition, message='Invalid arguments'){
+  if(!condition) throw new BridgeError(message);
+}
+const safeId = id => typeof id==='string' && /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,119}$/.test(id);
+export function settings(env=process.env){
+  const port=Number(env.LLM_PORT||1234);
+  const model=env.LLM_MODEL||'qwen3.5-9b';
+  check(Number.isInteger(port)&&port>0&&port<=65535,'Invalid LLM_PORT');
+  check(safeId(model)&&!/cloud/i.test(model),'Invalid local model ID');
+  return {base:'http://127.0.0.1:'+port+'/v1',model,token:env.LLM_TOKEN||'',chat:env.BRIDGE_CHAT==='1'};
+}
+export function safeError(error){
+  return error instanceof BridgeError ? error.message : 'Operation failed';
+}
+export function localClient(config,transport=fetch){
+  const {base,model,token}=config;
+  const url=base+'/chat/completions';
+  async function request(payload,signal,timeout){
+    const headers={'Content-Type':'application/json'};
+    if(token)headers.Authorization='Bearer '+token;
+    const deadline=AbortSignal.timeout(timeout);
+    const combined=signal?AbortSignal.any([signal,deadline]):deadline;
+    try{
+      const response=await transport(payload?url:base+'/models',{
+        method:payload?'POST':'GET',headers,redirect:'error',signal:combined,
+        body:payload?JSON.stringify(payload):undefined
+      });
+      if(!response.ok){
+        await response.body?.cancel();
+        throw new BridgeError('LM Studio HTTP '+response.status);
+      }
+      const chunks=[];
+      let size=0;
+      for await(const chunk of response.body){
+        size+=chunk.length;
+        check(size<=524288,'LM Studio response too large');
+        chunks.push(chunk);
+      }
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    }catch(error){
+      if(error instanceof BridgeError)throw error;
+      if(signal?.aborted)throw new BridgeError('Cancelled');
+      if(deadline.aborted)throw new BridgeError('LM Studio timeout');
+      throw new BridgeError('Check local server, port and response format');
+    }
+  }
+  async function models(){
+    const data=await request(null,null,5000);
+    check(Array.isArray(data?.data),'Invalid model list');
+    return [...new Set(data.data.map(m=>m?.id).filter(safeId))].slice(0,256);
+  }
+  async function ready(){
+    check((await models()).includes(model),'Configured model missing. Check list_models and LLM_MODEL.');
+  }
+  async function complete(messages,signal,{temperature=0.65,max_tokens=768,timeout=30000}={}){
+    const start=performance.now();
+    const data=await request({model,messages,temperature,max_tokens,stream:false},signal,timeout);
+    const choice=data?.choices?.[0];
+    check(choice?.finish_reason==='stop'&&!choice.message?.refusal&&!choice.message?.tool_calls&&!choice.message?.function_call,'Incomplete or non-text response');
+    const text=choice.message.content;
+    check(typeof text==='string'&&text.trim()&&text.length<=8000,'Invalid text response');
+    const tokens=data.usage?.completion_tokens;
+    return {text,ms:Math.round(performance.now()-start),tokens:Number.isSafeInteger(tokens)&&tokens>=0?tokens:null};
+  }
+  return {models,ready,complete,url};
+}
