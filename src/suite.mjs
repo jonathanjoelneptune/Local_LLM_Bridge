@@ -13,13 +13,18 @@ export async function loadSuite(root=process.env.HELLO_ME_DIR){
     for(const file of ['scripts/conversations-100.mjs','scripts/companion-review.mjs','apps/intelligence/companion.mjs','apps/intelligence/contract.mjs','apps/intelligence/provider.mjs']){
       digest.update((await readFile(path(file),'utf8')).replaceAll('\r\n','\n'));
     }
-    const {conversations,reviewSignals}=await import(pathToFileURL(path('scripts/conversations-100.mjs')));
+    const {conversations:original,reviewSignals,expanded}=await import(pathToFileURL(path('scripts/conversations-100.mjs')));
     const {companionReply,personalityFiles}=await import(pathToFileURL(path('apps/intelligence/companion.mjs')));
     if(personalityFiles){
       for(const file of ['apps/intelligence/personality/rules.json','apps/intelligence/personality/planner.mjs'])
         digest.update((await readFile(path(file),'utf8')).replaceAll('\r\n','\n'));
     }
-    check(conversations.length===100&&conversations.every((s,i)=>s.id===i+1&&
+    const conversations=expanded||original;
+    if(expanded){
+      check(expanded.length===200&&original.length===100&&original.every((s,i)=>s===expanded[i]));
+      digest.update((await readFile(path('scripts/new-conversations.mjs'),'utf8')).replaceAll('\r\n','\n'));
+    }
+    check([100,200].includes(conversations.length)&&conversations.every((s,i)=>s.id===i+1&&
       ['discovery','second','third','criterion','focus'].every(k=>typeof s[k]==='string'&&s[k].length<=2000)));
     check(typeof reviewSignals==='function'&&typeof companionReply==='function');
     return {conversations,reviewSignals,companionReply,revision:digest.digest('hex').slice(0,16)};

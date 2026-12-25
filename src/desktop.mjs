@@ -161,11 +161,18 @@ async function main(){
           {cwd:root,env:{...env,...(cfg.token?{LLM_TOKEN:cfg.token}:{})},timeout:22000,windowsHide:true});
         check=JSON.parse(p.stdout);
       }catch{throw Error('Bridge check failed. Check the model and Hello Me folder, then press R.');}
-      if(check.scenarios!==100||!check.suite_revision||!check.model_available||!check.chat_enabled)
-        throw Error('Expected the 100-case Hello Me suite and chat. Update both checkouts and retry.');
-      console.log('Model     ',check.model,' | 100 scenarios | revision',check.suite_revision);
+      if(![100,200].includes(check.scenarios)||!check.suite_revision||!check.model_available||!check.chat_enabled)
+        throw Error('Expected a compatible Hello Me suite and chat. Update both checkouts and retry.');
+      console.log('Model     ',check.model,' | '+check.scenarios+' scenarios | revision',check.suite_revision);
       if(stopping)return;
       const vars=tunnelEnv(env,home,server,auth,cfg.token);
+      if(process.argv.includes('--compare')){
+        const other=(await localClient(cfg).models()).filter(m=>m!==cfg.model&&!/embed|cloud|rerank/i.test(m));
+        const compare=cfg.compare||(other.length===1?other[0]:null);
+        if(!compare||!other.includes(compare))throw Error('Select one other local chat model with LLM_COMPARE_MODEL, then restart.');
+        vars.LLM_COMPARE_MODEL=compare;
+        console.log('Comparison model:',compare,'(fictional batches only)');
+      }
       auth=null;
       try{await unattended(exe,['doctor','--explain'],{cwd:root,env:vars,timeout:30000,windowsHide:true});}
       catch(e){

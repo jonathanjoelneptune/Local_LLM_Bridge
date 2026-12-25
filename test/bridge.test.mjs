@@ -20,7 +20,7 @@ const suite={revision:'fixture',conversations:Array.from({length:100},(_,i)=>({
 async function finish(bridge,id){
   for(let i=0;i<300;i++){
     const state=await bridge.call('evaluation_status',{job_id:id});
-    if(!['running','cancelling'].includes(state.state))return state;
+    if(!['running','queued','cancelling'].includes(state.state))return state;
     await wait(10);
   }
   assert.fail('Batch stalled');
@@ -120,9 +120,9 @@ test('private integration checks all real scenario IDs and turn ordering with fa
     if(i)assert.equal(JSON.parse(messages.at(-1).content).answer,i===1?s.second:s.third);
     return answer('Fictional reply number '+(++n)+'.');
   });
-  const {job_id}=await bridge.call('start_evaluation',{request_id:'integration'});
-  assert.equal((await finish(bridge,job_id)).completed,100);
-  assert.equal(n,300);
+  const {job_id,related_jobs}=await bridge.call('start_evaluation',{request_id:'integration'});
+  for(const id of related_jobs||[job_id])assert.equal((await finish(bridge,id)).completed,100);
+  assert.equal(n,actual.conversations.length*3);
   const stats=await bridge.call('performance_diagnostics',{job_id});
   assert.equal(stats.signals.completed,100);
   assert.equal(stats.signals.byFocus.closure.complete,20);
@@ -145,4 +145,27 @@ test('plain text may have empty tool metadata but never calls or a cut-off answe
   await assert.rejects(run({function_call:{}}),/tool or function/);
   await assert.rejects(run({refusal:'Declined'}),/refusal/);
   await assert.rejects(run({tool_calls:[]},'length'),/token limit/);
+});
+
+test('comparison uses ordered ranges and only the selected local models',async()=>{
+ const c=settings({LLM_MODEL:'primary',LLM_COMPARE_MODEL:'other'});
+ const extended={...suite,conversations:Array.from({length:200},(_,i)=>({...suite.conversations[i%100],id:i+1}))};
+ let n=0;
+ const bridge=createBridge(c,extended,async(url,opts)=>{
+  if(url.endsWith('/models'))return Response.json({data:[{id:'primary'},{id:'other'}]});
+  assert.equal(JSON.parse(opts.body).model,n<600?'primary':'other');
+  return answer('Turn '+(++n));
+ });
+ const start=()=>bridge.call('start_evaluation',{request_id:'pair'});
+ const {related_jobs:ids}=await start();assert.equal(ids.length,4);
+ assert.deepEqual((await start()).related_jobs,ids);
+ for(const [i,job_id] of ids.entries()){
+  const result=await finish(bridge,job_id);
+  assert.equal(result.completed,100);assert.equal(result.first,i%2?101:1);
+  assert.equal((await bridge.call('get_results',{job_id,offset:99})).results[0].id,i%2?200:100);
+ }
+ assert.equal(n,1200);
+ assert.equal((await bridge.call('compare_runs',{before:ids[0],after:ids[2]})).changed.length,100);
+ await assert.rejects(bridge.call('compare_runs',{before:ids[0],after:ids[1]}));
+ assert.throws(()=>settings({LLM_COMPARE_MODEL:'embedding'}));
 });

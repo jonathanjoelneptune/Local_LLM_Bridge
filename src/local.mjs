@@ -9,7 +9,9 @@ export function settings(env=process.env){
   const model=env.LLM_MODEL||'qwen3.5-9b';
   check(Number.isInteger(port)&&port>0&&port<=65535,'Invalid LLM_PORT');
   check(safeId(model)&&!/cloud/i.test(model),'Invalid local model ID');
-  return {base:'http://127.0.0.1:'+port+'/v1',model,token:env.LLM_TOKEN||'',chat:env.BRIDGE_CHAT==='1'};
+  const compare=env.LLM_COMPARE_MODEL||'';
+  check(!compare||(safeId(compare)&&compare!==model&&!/cloud|embed/i.test(compare)),'Invalid comparison model');
+  return {...(compare?{compare}:{}),base:'http://127.0.0.1:'+port+'/v1',model,token:env.LLM_TOKEN||'',chat:env.BRIDGE_CHAT==='1'};
 }
 export function safeError(error){
   return error instanceof BridgeError ? error.message : 'Operation failed';
