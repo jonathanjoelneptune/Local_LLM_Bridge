@@ -36,7 +36,7 @@ export async function proposal(dirs,g=git){
   if(!sha.test(target))throw Error('Invalid release');
   if(!(await g(dirs[1],'log','-1','--format=%s',target)).startsWith('[hello-me-release] '))return null;
   const manifest=JSON.parse(await g(dirs[1],'show',target+':release.json'));
-  if(!sha.test(manifest.hello)||!/^\w{16}$/.test(manifest.revision)||manifest.model!=='qwen3.5-9b'||manifest.scenarios!==300)
+  if(!sha.test(manifest.hello)||!/^\w{16}$/.test(manifest.revision)||manifest.model!=='qwen3.5-9b'||manifest.scenarios!==300||![0,100].includes(manifest.adaptiveScenarios??0))
     throw Error('Release metadata mismatch');
   const after=[manifest.hello,target];
   if(after.every((id,i)=>id===before[i]))return null;

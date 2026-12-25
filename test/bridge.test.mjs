@@ -105,24 +105,25 @@ test('invalid output, tool calls, missing models, oversized and malformed respon
 test('private integration checks all real scenario IDs and turn ordering with fake inference',{skip:!process.env.HELLO_ME_DIR},async()=>{
   const actual=await loadSuite();assert.ok(actual);
   let n=0;
+  const steps=actual.conversations.flatMap(s=>Array.from({length:s.limit||3},(_,i)=>({s,i})));
   const bridge=createBridge(cfg,actual,async(url,opt)=>{
     if(url.endsWith('/models'))return modelList();
-    const {messages}=JSON.parse(opt.body),s=actual.conversations[Math.floor(n/3)],i=n%3;
+    const {messages}=JSON.parse(opt.body),{s,i}=steps[n];
     // Newer suites minimize the final stop request. Older suites include history.
-    if(i===2&&s.focus==='closure'&&messages.length===2){
+    if((i===2&&s.focus==='closure'||i===s.limit-1)&&messages.length===2){
       assert.deepEqual(messages.map(m=>m.role),['system','user']);
       assert.equal(messages[1].content,'End the conversation here.');
       assert.ok(!messages[0].content.includes(s.discovery));
       return answer('Fictional reply number '+(++n)+'.');
     }
-    assert.equal(messages.length,2+2*i);
+    assert.equal(messages.length,2+2*Math.min(i,5));
     assert.equal(JSON.parse(messages[1].content).discovery,s.discovery);
-    if(i)assert.equal(JSON.parse(messages.at(-1).content).answer,i===1?s.second:s.third);
+    if(i&&!s.limit)assert.equal(JSON.parse(messages.at(-1).content).answer,i===1?s.second:s.third);
     return answer('Fictional reply number '+(++n)+'.');
   });
   const {job_id,related_jobs}=await bridge.call('start_evaluation',{request_id:'integration'});
   for(const id of related_jobs||[job_id])assert.equal((await finish(bridge,id)).completed,100);
-  assert.equal(n,actual.conversations.length*3);
+  assert.equal(n,steps.length);
   const stats=await bridge.call('performance_diagnostics',{job_id});
   assert.equal(stats.signals.completed,100);
   assert.equal(stats.signals.byFocus.closure.complete,20);

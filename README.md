@@ -1,12 +1,12 @@
-# Local LLM Bridge v0.2.10
+# Local LLM Bridge v0.2.11
 
 A private, single-operator MCP server for LM Studio. Run it on the computer hosting the model. It uses Node.js 22 or later, has no npm dependencies and opens no inbound port. The OpenAI tunnel client supervises the bridge over standard input and output. The bridge talks to a single model on IPv4 loopback.
 
-The public project includes a three-conversation demo. An optional trusted Hello, Me. checkout supplies the separate 300-conversation evaluation, including the actual companion message builder and response validation. Those private files stay outside this repository.
+The public project includes a three-conversation demo. An optional trusted Hello, Me. checkout supplies the separate 400-conversation evaluation, including the actual companion message builder and response validation. Those private files stay outside this repository.
 
 ## Windows supervisor · one-time opt-in
 
-After an ordinary setup with saved credentials, quit the launcher with Q. Update Local_LLM_Bridge on main and double-click **Enable Automatic Updates.cmd**. Trusting automatic releases lets code from both configured repositories run under your Windows account. This mode stores local fictional test checkpoints. Keep LM Studio running. Check for READY, model qwen3.5-9b, 300 scenarios and the fingerprint listed in release.json. Afterward the existing Start Hello Me shortcut remembers this choice. The supervisor stays in its console while the preview apps and tunnel restart.
+After an ordinary setup with saved credentials, quit the launcher with Q. Update Local_LLM_Bridge on main and double-click **Enable Automatic Updates.cmd**. Trusting automatic releases lets code from both configured repositories run under your Windows account. This mode stores local fictional test checkpoints. Keep LM Studio running. Check for READY, model qwen3.5-9b, 400 scenarios and the fingerprint listed in release.json. Afterward the existing Start Hello Me shortcut remembers this choice. The supervisor stays in its console while the preview apps and tunnel restart.
 
 - D shows status, current ranges and recent history. O opens the app. U checks immediately and retries a held release. R retries services. Q stops the launcher's services. A disables updates and restores manual mode on next launch.
 - S toggles an optional minimized shortcut in your own Windows Startup folder. It runs at sign-in, not at machine boot. Toggle S off before disabling the supervisor if you no longer want sign-in startup. No administrator access or system service is required.
@@ -20,7 +20,7 @@ After an ordinary setup with saved credentials, quit the launcher with Q. Update
 
 Use **Compare models.cmd** instead of the ordinary shortcut for a comparison session. Quit the existing launcher first. With exactly one alternate chat model in LM Studio, comparison mode selects it automatically and displays its ID. Otherwise set LLM_COMPARE_MODEL to a specific installed alternate model before starting. LM Studio may load that model into memory. The normal Windows shortcut remains single-model with no override set.
 
-Only fictional private evaluations use both models. Start with first=1 and count=1 for a smoke test on each. Omit count for all cases. A group runs serially with up to six jobs, each covering up to 100 cases. Save results before starting another group. Use related_jobs in the start response or llm_status to see all IDs. Job offsets are local to each job. Compare only matching ranges. Cancellation applies to the group. The original 100-case suite remains compatible. The desktop app and direct chat still use the primary model.
+Only fictional private evaluations use both models. Start with first=1 and count=1 for a smoke test on each. Omit count for all cases. A group runs serially with up to eight jobs, each covering up to 100 cases. Save results before starting another group. Use related_jobs in the start response or llm_status to see all IDs. Job offsets are local to each job. Compare only matching ranges. Cancellation applies to the group. The original 100-case suite remains compatible. The desktop app and direct chat still use the primary model.
 
 ## Windows quick start for Hello Me
 
@@ -61,7 +61,7 @@ The default check only lists models. Look for `reachable: true` and `model_avail
 node src/connect.mjs --hello-me --check
 ```
 
-Confirm `scenarios` is 300 (100 or 200 for older checkouts) and `suite_revision` is present. This fingerprint identifies the loaded source snapshot. It is separate from the Git commit ID.
+Confirm `scenarios` is 400 (100, 200 or 300 for older checkouts) and `suite_revision` is present. This fingerprint identifies the loaded source snapshot. It is separate from the Git commit ID.
 
 5. In [Platform Tunnels](https://platform.openai.com/settings/organization/tunnels), create a dedicated tunnel for this bridge. Associate it with the ChatGPT workspace where you will install the plugin. Create a [runtime key](https://platform.openai.com/settings/organization/api-keys) with Tunnels Read and Use permissions. Keep the key on your computer. Never reuse another active service's tunnel ID.
 6. Launch exactly one client for this tunnel. By default the launcher looks for `..\TunnelClient\tunnel-client.exe` on Windows or `tunnel-client` on PATH on Linux/macOS.
@@ -157,3 +157,7 @@ Poll every 30–60 seconds while an evaluation is active. Read results in small 
 | Missing job after a restart | Begin a new run with a fresh request ID. Results are intentionally volatile |
 
 See [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels), [tunnel-client configuration](https://github.com/openai/tunnel-client/blob/master/docs/configuration.md), [LM Studio compatibility](https://lmstudio.ai/docs/developer/openai-compat) and [verification notes](VERIFICATION.md).
+
+### Variable-length suite (0.2.11)
+
+For compatibility with the installed supervisor, release.json declares 300 fixed scenarios and 100 adaptiveScenarios. The managed desktop verifies 400 total and the combined fingerprint. Omit count to run all four ranges on the primary model. Each adaptive case uses 8–15 replies with a bounded rolling window. The trusted suite selects fictional follow-ups from response cues. Check inputs and branches alongside turns for IDs 301–400. A restarted case starts from its opening. Never treat an accepted response as proof of accuracy.
