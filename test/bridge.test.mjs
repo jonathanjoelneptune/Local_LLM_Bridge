@@ -116,6 +116,15 @@ test('private integration checks all real scenario IDs and turn ordering with fa
       assert.ok(!messages[0].content.includes(s.discovery));
       return answer('Fictional reply number '+(++n)+'.');
     }
+    if(i&&messages.length===2){
+      const body=JSON.parse(messages[1].content);
+      assert.deepEqual(messages.map(m=>m.role),['system','user']);
+      assert.deepEqual(Object.keys(body).sort(),['earlierStatements','question']);
+      assert.ok(body.earlierStatements.length&&body.earlierStatements.length<=5);
+      assert.ok(!messages[1].content.includes('Fictional reply number'));
+      assert.equal(body.question,s.limit?actual.nextLine(s,Array(i).fill('ok')).line:i===1?s.second:s.third);
+      return answer('Fictional reply number '+(++n)+'.');
+    }
     assert.equal(messages.length,2+2*Math.min(i,5));
     assert.equal(JSON.parse(messages[1].content).discovery,s.discovery);
     if(i&&!s.limit)assert.equal(JSON.parse(messages.at(-1).content).answer,i===1?s.second:s.third);
