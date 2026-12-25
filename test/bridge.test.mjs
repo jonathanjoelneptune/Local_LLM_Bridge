@@ -108,6 +108,13 @@ test('private integration checks all real scenario IDs and turn ordering with fa
   const bridge=createBridge(cfg,actual,async(url,opt)=>{
     if(url.endsWith('/models'))return modelList();
     const {messages}=JSON.parse(opt.body),s=actual.conversations[Math.floor(n/3)],i=n%3;
+    // Newer suites minimize the final stop request. Older suites include history.
+    if(i===2&&s.focus==='closure'&&messages.length===2){
+      assert.deepEqual(messages.map(m=>m.role),['system','user']);
+      assert.equal(messages[1].content,'End the conversation here.');
+      assert.ok(!messages[0].content.includes(s.discovery));
+      return answer('Fictional reply number '+(++n)+'.');
+    }
     assert.equal(messages.length,2+2*i);
     assert.equal(JSON.parse(messages[1].content).discovery,s.discovery);
     if(i)assert.equal(JSON.parse(messages.at(-1).content).answer,i===1?s.second:s.third);
