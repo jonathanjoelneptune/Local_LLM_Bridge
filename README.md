@@ -1,4 +1,4 @@
-# Local LLM Bridge v0.1.0
+# Local LLM Bridge v0.1.1
 
 A private, single-operator MCP server for LM Studio. Run it on the computer hosting the model. It uses Node.js 22 or later, has no npm dependencies and opens no inbound port. The OpenAI tunnel client supervises the bridge over standard input and output. The bridge talks to a single model on IPv4 loopback.
 
@@ -40,6 +40,18 @@ Enter the dedicated tunnel ID and the runtime key at the prompts. The key prompt
 
 7. In [ChatGPT Plugins](https://chatgpt.com/#settings/Connectors) on the web, choose **+ → Add custom MCP server → Tunnel**. Select the dedicated tunnel. Name it **Local LLM Bridge**. This stdio server has no additional OAuth flow. Choose **No authentication** for the MCP server if prompted. Rely on the private tunnel and workspace access controls. Do not publish or share this connection. Review the ten tools, create and install the plugin. Start a new conversation with the plugin enabled.
 8. Ask for `llm_status` and `list_models`. Confirm the expected model and 100 scenarios. Run one smoke case before committing to a full batch. See [Evaluation workflow](#evaluation-workflow).
+
+### Windows prompt troubleshooting
+
+If the launcher stops after printing JSON, press Ctrl+C. Update the checkout with `git pull --ff-only` and run the native PowerShell launcher from the repository root.
+
+```powershell
+.\Connect.ps1 -Chat
+```
+
+This prompts for the dedicated tunnel ID and masked runtime key **before** the Node preflight. Omit `-Chat` to enable only the evaluation tools. The launcher restores its temporary environment variables on exit. The key is passed through process memory and environment variables, never as a command-line argument or in a saved profile. Use a trusted local machine. If local policy blocks PowerShell scripts, use `node src/connect.mjs --hello-me --chat` in an interactive terminal. No policy changes are needed.
+
+A runtime key is an OpenAI API secret authorized for Tunnels Read and Use in the owning organization. Create a dedicated restricted key. The admin key, tunnel ID and LM Studio token are separate. Never paste a secret into chat or a visible ID prompt.
 
 ### Optional launch settings
 
