@@ -14,7 +14,11 @@ export async function loadSuite(root=process.env.HELLO_ME_DIR){
       digest.update((await readFile(path(file),'utf8')).replaceAll('\r\n','\n'));
     }
     const {conversations,reviewSignals}=await import(pathToFileURL(path('scripts/conversations-100.mjs')));
-    const {companionReply}=await import(pathToFileURL(path('apps/intelligence/companion.mjs')));
+    const {companionReply,personalityFiles}=await import(pathToFileURL(path('apps/intelligence/companion.mjs')));
+    if(personalityFiles){
+      for(const file of ['apps/intelligence/personality/rules.json','apps/intelligence/personality/planner.mjs'])
+        digest.update((await readFile(path(file),'utf8')).replaceAll('\r\n','\n'));
+    }
     check(conversations.length===100&&conversations.every((s,i)=>s.id===i+1&&
       ['discovery','second','third','criterion','focus'].every(k=>typeof s[k]==='string'&&s[k].length<=2000)));
     check(typeof reviewSignals==='function'&&typeof companionReply==='function');
@@ -27,7 +31,7 @@ export async function loadSuite(root=process.env.HELLO_ME_DIR){
 export async function play(s,job,suite,client,record){
   const config={local:{provider:'local',url:client.url,model:job.model}};
   const base={destination:new URL(client.url).origin,model:job.model,area:'myself',tone:'listen',discovery:s.discovery};
-  const turns=[],started=performance.now(),history=[];
+  const turns=[],diagnostics=[],started=performance.now(),history=[];
   let failure='validation',follow=null;
   const send=async(url,opts)=>{
     check(url===client.url&&opts.method==='POST');
@@ -43,12 +47,12 @@ export async function play(s,job,suite,client,record){
     if(job.controller.signal.aborted)break;
     job.turn=turns.length+1;
     try{
-      const question=await suite.companionReply({...base,follow,...(history.length?{history:[...history]}:{})},config,send,job.controller.signal);
+      const question=await suite.companionReply({...base,follow,...(history.length?{history:[...history]}:{})},config,send,job.controller.signal,{retry:true,fallback:false,report:d=>diagnostics.push(d)});
       turns.push(question);
       if(follow)history.push(follow);
       follow={question,answer};
     }catch{break;}
   }
-  return {...s,turns,complete:turns.length===3,milliseconds:Math.round(performance.now()-started),
+  return {...s,turns,...(diagnostics.length?{diagnostics}:{}),complete:turns.length===3,milliseconds:Math.round(performance.now()-started),
     failure:turns.length===3?null:failure};
 }
