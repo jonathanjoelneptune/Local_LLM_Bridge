@@ -1,4 +1,4 @@
-# Local LLM Bridge v0.2.12
+# Local LLM Bridge v0.2.16
 
 A private, single-operator MCP server for LM Studio. Run it on the computer hosting the model. It uses Node.js 22 or later, has no npm dependencies and opens no inbound port. The OpenAI tunnel client supervises the bridge over standard input and output. The bridge talks to a single model on IPv4 loopback.
 
@@ -165,3 +165,15 @@ For compatibility with the installed supervisor, release.json declares 300 fixed
 ### Pinned trial model
 
 An optional trialModel in a managed release, or LLM_TRIAL_MODEL in standalone mode, enables a separate fictional Hello Me evaluation on one locally installed model. Check trial_model in llm_status. Only start_evaluation requests with the reserved trial- request ID prefix use that model. An unconfigured trial fails closed. Callers cannot supply a model path, endpoint or identifier. Other batches, chat and previews retain the primary model. Comparison mode is separate. Do not run app inference concurrently on memory-constrained machines.
+
+## Hello, me. Android home and away
+
+Phone access is off until you run **Pair Android.cmd**. Use a trusted personal Windows PC, the existing Start Hello Me shortcut and LM Studio on loopback with Qwen 3.5 9B available. Install Tailscale for Windows and Android and join the same private tailnet with user-owned devices. Keep the PC awake, online and signed in. Turn off any other VPN that prevents Tailscale connectivity. Keep LM Studio network sharing, router port forwarding and Tailscale Funnel off. Use a non-sensitive machine name because HTTPS certificates appear in public certificate logs.
+
+1. Start Hello Me. Double-click Pair Android.cmd. If Tailscale displays an approval URL, approve private Serve with MagicDNS and HTTPS. This uses HTTPS port 8443 and loopback port 4187. Existing conflicting routes are left alone.
+2. In your unlocked Android space, open Settings → Connect home PC. Paste the single-use text from the PC or type it. When npm includes its local QR renderer you can scan as text and copy first. Do not open search results, share the code or paste it into a chatbot. Clear the clipboard. The code expires in ten minutes or after five wrong attempts. Another pairing attempt replaces the pending code.
+3. Choose Check connection. Use the companion menu → Chat with me. Only Send sends the current message, initial message or displayed starter and up to four prior exchanges. The PC runs the local companion planner, Qwen and response review. No cloud fallback. The PC application and LM Studio can see the messages. Check LM Studio log settings. Use fictional data for testing.
+4. Try with Wi-Fi off and Tailscale connected, then with the PC stopped. An offline attempt should keep the draft for manual retry. Pick a story instead for the existing offline experience. No queued upload.
+5. Disconnect in Settings to remove this phone space's credential. Run Disconnect phones.cmd on the PC to revoke all devices and remove this route. If Tailscale is offline, retry removal when connected. Forget a lost phone in the Tailscale console as well.
+
+The native APK checks HTTPS hostnames and refuses redirects. Credentials stay out of page scripts and are encrypted on the phone. The loopback service accepts only authenticated Tailscale Serve requests with a user login header and a device token after pairing. It retains credential digests for the latest eight paired spaces. Restrict TCP 8443 to the intended tailnet users. Do not expose the backend to another proxy. The developer tunnel and PC shell do not accept phone commands.

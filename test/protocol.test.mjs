@@ -31,7 +31,7 @@ test('a standard stdio exchange can discover and use the model without arbitrary
     return JSON.parse(value);
   };
   send('initialize',{protocolVersion:'2025-11-25'},1);
-  assert.equal((await next()).result.serverInfo.version,'0.2.15');
+  assert.equal((await next()).result.serverInfo.version,'0.2.16');
   send('notifications/initialized');
   send('tools/list',{},2);
   const tools=(await next()).result.tools;

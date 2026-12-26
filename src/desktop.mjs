@@ -1,3 +1,4 @@
+import {watchPhone} from './phone.mjs';
 // Windows one-click supervisor. No web control endpoint or saved key in the checkout.
 import {spawn,execFile} from 'node:child_process';
 import {existsSync,readFileSync} from 'node:fs';
@@ -89,6 +90,7 @@ async function main(){
   const server=join(root,'src','server.mjs'),cfg=settings(),port=new URL(cfg.base).port||'80';
   const env={...environment(process.env),HELLO_ME_LOCAL_AI_MODEL:cfg.model,HELLO_ME_LOCAL_AI_PORT:port};
   const managed=!!process.send&&!!process.env.BRIDGE_STATE_DIR;
+  const stopPhone=watchPhone(join(process.env.LOCALAPPDATA,'LocalLLMBridge','phone'),home,cfg);
   const notify=message=>{if(managed&&process.connected)process.send(message);};
   const children=new Set();
   let stopping=false,busy=false,tunnel,opened=false,ready=false,monitor;
@@ -107,6 +109,7 @@ async function main(){
   function stop(){
     if(stopping)return;
     stopping=true;
+    stopPhone();
     clearInterval(monitor);
     for(const c of children)if(alive(c))c.kill();
     if(managed&&process.connected)process.disconnect();

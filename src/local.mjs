@@ -61,7 +61,7 @@ export function localClient(config,transport=fetch){
   async function complete(messages,signal,{temperature=0.65,max_tokens=768,timeout=30000}={}){
     const start=performance.now();
     // Match the low-latency companion profile on the two managed local models.
-    const fast=config.trial==='gemma-4-26b-a4b-it'&&[config.trial,'qwen3.5-9b'].includes(model);
+    const fast=(config.directPhone===true&&model==='qwen3.5-9b')||config.trial==='gemma-4-26b-a4b-it'&&[config.trial,'qwen3.5-9b'].includes(model);
     const data=await request({model,messages,temperature,max_tokens,stream:false,...(fast?{reasoning_effort:'none'}:{})},signal,timeout);
     const choice=data?.choices?.[0];
     check(choice?.finish_reason!=='length','Reply reached the token limit');
