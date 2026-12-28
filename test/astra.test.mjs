@@ -51,7 +51,8 @@ test('suppress canned language, wrong context, uncited prose, invented links, ma
  for(const mode of ['connection','letter']){
   const multi={...input,mode,lines:[memory,other]};
   await assert.rejects(reader({key,transport:async()=>mock({...reply,sources:[1]})})(multi),{status:422});
-  assert.deepEqual(JSON.parse(await reader({key,transport:async()=>mock()})(multi)),reply);
+  const expected=mode==='letter'?{kind:'notice',note:'A private walk, and no audience for the first try.',choices:[],sources:[1,2]}:reply;
+  assert.deepEqual(JSON.parse(await reader({key,transport:async()=>mock(expected)})(multi)),expected);
  }
 });
 test('no retry or upstream error leakage, no concurrent or cancelled dispatch, bounded quota',async()=>{
@@ -195,8 +196,33 @@ test('cross-chapter observations and letters must carry a detail from each cited
 test('voice and emotional boundaries stay in place across styles and modes',()=>{
  for(const mode of ['chapter','letter','connection'])for(let style=0;style<6;style++){
   const req=buildReading({mode,style,lines:mode==='chapter'?input.lines:[memory,other]});
-  assert.deepEqual(req.text.format.schema.properties.kind.enum,['question','notice','celebrate']);
+  assert.deepEqual(req.text.format.schema.properties.kind.enum,mode==='letter'?['notice']:['question','notice','celebrate']);
   for(const phrase of ['never at her expense','hold both','never a reason to force','Each task is its own scene','Each directly answers','Do not assume a hidden motive'])
    assert.ok(req.instructions.includes(phrase));
  }
+});
+
+test('a letter uses the reviewed early, middle and final chapters and asks nothing',async()=>{
+ const lines=['My blue mug','Reading aloud','A funny card','A quiet song','Finding my voice'].map((answer,i)=>({...base,task:'Choose a detail.',chapter:[1,3,8,14,16][i],answer,role:'answer'}));
+ const letter={mode:'letter',lines,style:2};
+ const valid={kind:'notice',note:'Your blue mug, a funny card and finding your voice.',choices:[],sources:[1,3,5]};
+ const send=(patch={},body=letter)=>reader({key,transport:async()=>mock({...valid,...patch})})(body);
+ const req=buildReading(letter),schema=req.text.format.schema.properties;
+ assert.equal(schema.choices.maxItems,0);
+ assert.deepEqual(schema.kind.enum,['notice']);
+ assert.equal(buildReading({...letter,style:0}).instructions,req.instructions);
+ assert.match(req.instructions,/\(1\) \/ \(8\) \/ \(16\)/);
+ assert.deepEqual(JSON.parse(await send()),valid);
+ for(const sources of [[1,5],[2,3,5],[1,3,4]])await assert.rejects(send({sources}),{check:'CHAPTERS'});
+ for(const patch of [{kind:'question'},{kind:'celebrate'},{note:'Your mug, card and voice?'}])await assert.rejects(send(patch),{check:'ENDING'});
+ await assert.rejects(send({choices:['Add a note.']}),{check:'CHOICES'});
+ const partial={...letter,lines:[lines[1],lines[3]]};
+ await send({sources:[1,2],note:'Reading aloud and a quiet song.'},partial);
+ assert.doesNotMatch(buildReading(partial).instructions,/\(16\)/);
+});
+
+test('a final chapter reading ends without a quiz, even if an older phone requests one',async()=>{
+ const closing={...input,lines:input.lines.map(x=>({...x,chapter:16}))};
+ assert.equal(buildReading(closing).text.format.schema.properties.choices.maxItems,0);
+ await assert.rejects(reader({key,transport:async()=>mock()})(closing),{check:'ENDING'});
 });

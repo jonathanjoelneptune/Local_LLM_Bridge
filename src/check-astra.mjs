@@ -20,7 +20,7 @@ const checks={
  FORMAT:'The reading was missing its expected fields.',
  ABSTAIN:'Astra chose to skip this example.',
  SOURCES:'The references did not match the selected answers.',
- CHAPTERS:'The connection needed two different chapters.',
+ CHAPTERS:'The reading missed a required part of the selected journey.',
  NOTE:'The note was empty, too long or contained invalid characters.',
  QUESTION:'The note needed one follow-up question at the end.',
  ENDING:'A notice or celebration must end without a question.',
