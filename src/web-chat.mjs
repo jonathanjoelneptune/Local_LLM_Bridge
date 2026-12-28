@@ -53,7 +53,7 @@ async function main(){
  try{[answer,available]=await phoneHandlers(home,settings());}
  catch{throw Error('Check the adjacent hello-me checkout, HELLO_ME_DIR and LM Studio settings.');}
  if(!await available())throw Error('Start the LM Studio local server and load qwen3.5-9b, then try again.');
- const help=()=>console.log('P = fresh code, L = list, R 1 = revoke phone 1, Q = stop. Press Enter after each command.');
+ const help=()=>console.log('P = fresh code, D = diagnostics, L = list, R 1 = revoke phone 1, Q = stop. Press Enter after each command.');
  const gateway=webGateway(answer,available,msg=>{console.clear();console.log(msg+'. Try Check connection on the phone.');help();});
  let child,rl,closed=false,timer;
  function stop(error){
@@ -119,6 +119,10 @@ async function main(){
     rl.on('line',line=>{
      const cmd=line.trim().toLowerCase();
      if(cmd==='q')return stop();
+     if(cmd==='d'){
+      console.log(gateway.diagnostics());
+      return;
+     }
      if(cmd==='c'){
       check().then(ok=>{if(ok)console.log('PC route verified. Press P then Enter.');else phoneTest();});
       return;

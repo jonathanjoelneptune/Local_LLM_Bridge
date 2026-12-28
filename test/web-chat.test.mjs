@@ -134,3 +134,17 @@ test('real companion contract with a simulated local model',{skip:!process.env.H
  assert.equal((await request(phone('chat',body))).text,'That orange kite is quite a sight.');
  assert.equal(calls,1);
 });
+test('route variants and local diagnostics never echo a code, message or address',async t=>{
+ const {url,gateway,request,fresh}=await setup(t);
+ const line=gateway.issue(),secret=line.split('#')[1];
+ for(const path of ['/','/ready/','/ready?test'])assert.match(await (await fetch(url+path)).text(),/Route ready/);
+ assert.match(gateway.diagnostics(),/Browser check: reached. POSTs since code: 0/);
+ const phone=client(secret);
+ assert.equal((await request(phone('pair',{},Date.now()-600000))).http,401);
+ assert.match(gateway.diagnostics(),/clock mismatch/);
+ fresh();
+ assert.equal((await request(phone('pair'))).http,401);
+ const status=gateway.diagnostics();
+ assert.match(status,/POSTs since code: 1. Last: unknown or replaced code/);
+ for(const field of [host,secret,line])assert.ok(!status.includes(field));
+});

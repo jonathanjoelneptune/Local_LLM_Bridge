@@ -24,6 +24,11 @@ function pack(secret,host,nonce,body){
 export function webGateway(answer,available,event=()=>{},now=Date.now){
  let host='',invite,busy=false,next=0,total=0,reset=0;
  const devices=new Map();
+ let browser=false,posts=0,last='No request received',clockIssue=false;
+ function diagnostics(){
+  const code=!invite?'used or absent':now()>=invite.expires?'expired':'active';
+  return 'Browser check: '+(browser?'reached':'not seen')+'. POSTs since code: '+posts+'. Last: '+last+'. Code: '+code+'.'+(clockIssue?' Check automatic date and time on both devices.':'');
+ }
  const server=createServer({requestTimeout:10000,headersTimeout:6000,maxHeaderSize:16384,connectionsCheckingInterval:2000},async(req,res)=>{
   function send(code,body={}){
    if(res.destroyed||res.headersSent)return;
@@ -32,14 +37,20 @@ export function webGateway(answer,available,event=()=>{},now=Date.now){
   }
   try{
    if(!host||req.socket.remoteAddress!=='127.0.0.1')return send(403);
-   if(req.method==='GET'&&req.url==='/ready'){
+   if(req.method==='GET'&&['/','/ready','/ready/'].includes(req.url.split('?')[0])){
+    browser=true;
     res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
     return res.end('Hello, me. Route ready. Return to the PC and press P then Enter for a private pairing code.');
    }
-   if(req.method!=='POST'||req.url!=='/v1'||req.headers.origin!==undefined||
+   if(req.method!=='POST')return send(403);
+   posts++;
+   last='unexpected route or headers';
+   if(req.url!=='/v1'||req.headers.origin!==undefined||
       req.headers['content-type']!=='application/json'||req.headers['content-encoding']||req.headers.authorization)return send(403);
+   last='request limit';
    if(now()>=reset){total=0;reset=now()+60000;}
    if(++total>240)return send(429);
+   last='invalid body or size';
    const size=req.headers['content-length'];
    if(size!==undefined&&(!/^\d+$/.test(size)||Number(size)>34000))return send(413);
    const chunks=[];
@@ -54,21 +65,25 @@ export function webGateway(answer,available,event=()=>{},now=Date.now){
    const [id,nonce,ciphertext]=outer.packet.split('.');
    const pairing=invite?.id===id&&now()<invite.expires;
    const device=pairing?invite:devices.get(id);
-   if(!device)return send(401);
+   if(!device){last=invite?.id===id?'expired code':'unknown or replaced code';return send(401);}
+   last='failed authentication';
    const secret=device.secret;
    let msg;
    try{msg=JSON.parse(unpack(secret,host,nonce,ciphertext));}catch{return send(401);}
    const respond=(status,data={})=>send(200,{packet:pack(secret,host,nonce,{status,...data})});
-   if(!exact(msg,'body,op,ts')||!Number.isSafeInteger(msg.ts)||Math.abs(now()-msg.ts)>120000)return send(401);
+   last='invalid request format';
+   if(!exact(msg,'body,op,ts')||!Number.isSafeInteger(msg.ts))return send(401);
+   if(Math.abs(now()-msg.ts)>120000){clockIssue=true;last='clock mismatch';return send(401);}
    const {op,body}=msg;
    if(pairing){
     if(op!=='pair'||!exact(body,'')||devices.size>=8)return send(403);
-    invite=null;
+    last='paired';invite=null;
     const bytes=randomBytes(32),number=++next;
     devices.set(idOf(bytes),{number,secret:bytes,seen:new Map(),quota:0,until:0});
     event('Paired phone '+number);
     return respond(200,{token:b64(bytes)});
    }
+   last='authenticated request';
    if(now()>=device.until){device.quota=0;device.until=now()+60000;}
    if(++device.quota>25)return respond(429);
    for(const [n,expires] of device.seen)if(expires<now())device.seen.delete(n);
@@ -94,7 +109,7 @@ export function webGateway(answer,available,event=()=>{},now=Date.now){
  });
  server.maxConnections=16;
  return {
-  server,
+  server,diagnostics,
   configure(name){
    if(host||!/^([a-z0-9-]{1,63})\.trycloudflare\.com$/.test(name))throw Error('Invalid temporary address');
    host=name;
@@ -102,6 +117,7 @@ export function webGateway(answer,available,event=()=>{},now=Date.now){
   issue(){
    if(!host||devices.size>=8)throw Error('Check the tunnel or revoke a phone.');
    const secret=randomBytes(32);
+   posts=0;clockIssue=false;last='No request received';
    invite={secret,id:idOf(secret),expires:now()+600000};
    return 'HelloWeb '+host+'#'+b64(secret);
   },
