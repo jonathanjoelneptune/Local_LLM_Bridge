@@ -23,11 +23,12 @@ const checks={
  CHAPTERS:'The connection needed two different chapters.',
  NOTE:'The note was empty, too long or contained invalid characters.',
  QUESTION:'The note needed one follow-up question at the end.',
- CHOICES:'Expected two or three different short statements.',
+ ENDING:'A notice or celebration must end without a question.',
+ CHOICES:'Expected three or four different short replies for a question and none for a statement.',
  CONTENT:'The response did not pass the content checks.',
  VOICE:'The response used a blocked phrase.',
- CONTEXT:'The response may have confused practicing a question with singing.',
- GROUNDING:'The note did not reuse a specific word from a cited answer.',
+ CONTEXT:'The response may have mixed up the activity or presumed a motive.',
+ GROUNDING:'The note did not reuse a specific word from an answer in each cited chapter.',
  SIZE:'The reading exceeded the phone message limit.'
 };
 export function explainFailure(error){

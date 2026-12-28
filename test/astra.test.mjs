@@ -9,7 +9,7 @@ const base={chapter:12,title:'One small try',task:'Practice just the opening lin
 const memory={...base,role:'memory',prompt:'How did it feel to try the first line?',answer:'I liked trying it with no audience.'};
 const input={mode:'chapter',style:0,lines:[base,memory]};
 const other={...base,chapter:4,role:'answer',answer:'A private walk.'};
-const reply={note:'You tried the question with no audience. What part would you want to keep private?',sources:[1,2],choices:['I like rehearsing alone.','I’d enjoy trying with a friend.']};
+const reply={kind:'question',note:'You tried the question with no audience. What part would you want to keep private?',sources:[1,2],choices:['I’d keep the first try private.','I’m fine sharing it all.','I’d keep the words to myself.']};
 const mock=(v=reply)=>({ok:true,json:async()=>({status:'completed',output:[{type:'reasoning'},{type:'message',content:[{type:'output_text',text:JSON.stringify(v)}]}]})});
 const key=async()=>'fictional';
 test('one fixed paid operation, no transcript, instructions separate from evidence',async()=>{
@@ -74,7 +74,7 @@ test('setup example uses phone constraints at generation time, including a valid
  assert.ok(!allowed.test('Was it fun? Would you repeat it?'));
  assert.ok(!allowed.test('Would you repeat it? Another thought.'));
  assert.equal(sources.items.minimum,1);assert.equal(sources.items.maximum,2);
- assert.equal(choices.items.maxLength,70);assert.equal(choices.maxItems,3);
+ assert.equal(choices.items.maxLength,70);assert.equal(choices.maxItems,4);
  assert.ok(!new RegExp(choices.items.pattern).test('What?'));
  assert.match(req.instructions,/word of three or more letters exactly/);
  assert.match(req.instructions,/one question mark/);
@@ -146,5 +146,57 @@ test('the test reports API request errors separately from a rejected reading',as
    assert.ok(explainFailure(e).includes('['+code+']'));return true;
   });
   assert.equal(sent,1);
+ }
+});
+
+test('an appreciative or quiet thought stands alone, including quoted endings',async()=>{
+ const send=v=>reader({key,transport:async()=>mock(v)})(input);
+ for(const kind of ['notice','celebrate']){
+  const thought={kind,note:'The audience for that first try was “just me.”',sources:[2],choices:[]};
+  assert.deepEqual(JSON.parse(await send(thought)),thought);
+  for(const note of ['The audience','You had an audience?','An audience? You!'])
+   await assert.rejects(send({...thought,note}),{check:'ENDING'});
+  await assert.rejects(send({...thought,choices:['Yes']}),{check:'CHOICES'});
+  assert.match(explainFailure({status:422,check:'ENDING'}),/\[ENDING\]/);
+ }
+ await assert.rejects(send({...reply,kind:'unsolicited'}),{check:'FORMAT'});
+ await assert.rejects(send({...reply,kind:undefined}),{check:'FORMAT'});
+});
+
+test('the response menu is short, editable and free of near-duplicates',async()=>{
+ const send=choices=>reader({key,transport:async()=>mock({...reply,choices})})(input);
+ const four=[...reply.choices,'I’d only share the greeting.'];
+ assert.deepEqual(JSON.parse(await send(four)).choices,four);
+ for(const choices of [four.slice(0,2),four.concat('More.'),reply.choices.concat('Try again?'),
+  reply.choices.concat('x'.repeat(71)),reply.choices.concat('First\nNext'),
+  reply.choices.concat('For me, I’m fine sharing it all!')]){
+  await assert.rejects(send(choices),{check:'CHOICES'});
+ }
+});
+
+test('the rehearsal is not an exchange and the follow-up cannot dictate a motive',async()=>{
+ const send=(v,b=input)=>reader({key,transport:async()=>mock({...reply,...v})})(b);
+ await assert.rejects(send({note:'No audience this time. What mattered more, being alone or being brave?'}),{check:'CONTEXT'});
+ await assert.rejects(send({choices:[...reply.choices,'I liked not having to wait for a reply.']}),{check:'CONTEXT'});
+ const note='You liked rehearsing without having to wait for a reply. How did that feel?';
+ await assert.rejects(send({note}),{check:'CONTEXT'});
+ await send({note},{...input,lines:[base,{...memory,answer:'I liked not having to wait for a reply.'}]});
+});
+
+test('cross-chapter observations and letters must carry a detail from each cited chapter',async()=>{
+ for(const mode of ['connection','letter']){
+  const b={...input,mode,lines:[memory,other,{...other,chapter:7,answer:'Running with my dog.'}]};
+  const send=note=>reader({key,transport:async()=>mock({kind:'notice',sources:[1,2,3],note,choices:[]})})(b);
+  await assert.rejects(send('A private walk and no audience. You liked trying it with me.'),{check:'GROUNDING'});
+  await send('No audience for the rehearsal, a private walk and a run with your dog.');
+ }
+});
+
+test('voice and emotional boundaries stay in place across styles and modes',()=>{
+ for(const mode of ['chapter','letter','connection'])for(let style=0;style<6;style++){
+  const req=buildReading({mode,style,lines:mode==='chapter'?input.lines:[memory,other]});
+  assert.deepEqual(req.text.format.schema.properties.kind.enum,['question','notice','celebrate']);
+  for(const phrase of ['never at her expense','hold both','never a reason to force','Each task is its own scene','Each directly answers','Do not assume a hidden motive'])
+   assert.ok(req.instructions.includes(phrase));
  }
 });
