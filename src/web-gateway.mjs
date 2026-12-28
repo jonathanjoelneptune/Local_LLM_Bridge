@@ -1,5 +1,6 @@
 // Session-only credentials. The entire session dies with its temporary tunnel.
 import {createServer} from 'node:http';
+import {validPhoneRequest,phoneReply} from './phone-request.mjs';
 import {randomBytes,createHash,createHmac,createCipheriv,createDecipheriv} from 'node:crypto';
 
 const b64=b=>b.toString('base64url');
@@ -21,7 +22,7 @@ function pack(secret,host,nonce,body){
  return b64(iv)+'.'+b64(Buffer.concat([c.update(JSON.stringify(body)),c.final(),c.getAuthTag()]));
 }
 
-export function webGateway(answer,available,event=()=>{},now=Date.now){
+export function webGateway(answer,available,event=()=>{},now=Date.now,astra){
  let host='',invite,busy=false,next=0,total=0,reset=0;
  const devices=new Map();
  let browser=false,posts=0,last='No request received',clockIssue=false;
@@ -91,19 +92,16 @@ export function webGateway(answer,available,event=()=>{},now=Date.now){
    device.seen.set(nonce,msg.ts+120000);
    if(busy)return respond(429);
    if(op==='check'&&exact(body,''))return respond(await available()&&devices.has(id)?200:503);
-   if(op!=='chat'||!exact(body,'discovery,follow,history')||typeof body.discovery!=='string'||body.discovery.length>600||
-     !Array.isArray(body.history)||body.history.length>4||(!body.follow&&body.history.length)||Buffer.byteLength(JSON.stringify(body))>24000)return respond(400);
-   if(body.follow===null)delete body.history;
+   if(!validPhoneRequest(op,body))return respond(400);
    busy=true;
    const controller=new AbortController();
    device.controller=controller;
    res.once('close',()=>controller.abort());
    try{
-    const text=await answer(body,controller.signal);
+    const {status,...reply}=await phoneReply(op,body,controller.signal,answer,astra);
     if(!devices.has(id))return send(401);
-    if(typeof text!=='string'||!text.trim()||text.length>240)return respond(503);
-    respond(200,{text});
-   }catch(e){respond(e.message==='Ineligible'?422:503);}
+    respond(status,reply);
+   }
    finally{busy=false;delete device.controller;}
   }catch{send(400);}
  });

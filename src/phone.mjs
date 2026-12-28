@@ -5,11 +5,13 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {localClient} from './local.mjs';
 import {storage} from './state.mjs';
+import {askAstra} from './astra.mjs';
+import {validPhoneRequest,phoneReply} from './phone-request.mjs';
 export const port=4187;
 export const digest=s=>createHash('sha256').update(s).digest('hex');
 export const hostOK=h=>typeof h==='string'&&/^[a-z0-9][a-z0-9-]{0,62}\.[a-z0-9][a-z0-9-]{0,62}\.ts\.net$/.test(h);
 const exact=(o,k)=>o&&Object.keys(o).sort().join()===k;
-export function gateway(db,answer,available){
+export function gateway(db,answer,available,astra){
  let busy=false,quota=0,until=0;
  const server=createServer({requestTimeout:10000,headersTimeout:6000,maxHeaderSize:8192},async(req,res)=>{
   const send=(code,value={})=>{
@@ -17,8 +19,8 @@ export function gateway(db,answer,available){
    res.end(JSON.stringify(value));
   };
   if(req.socket.remoteAddress!=='127.0.0.1'||req.method!=='POST'||!req.headers['tailscale-user-login']||
-     req.headers.origin||req.headers['content-type']!=='application/json'||!['/pair','/check','/chat'].includes(req.url))return send(403);
-  if(!/^\d+$/.test(req.headers['content-length'])||Number(req.headers['content-length'])>24000)return send(413);
+     req.headers.origin||req.headers['content-type']!=='application/json'||!['/pair','/check','/chat','/astra'].includes(req.url))return send(403);
+  if(!/^\d+$/.test(req.headers['content-length'])||Number(req.headers['content-length'])>(req.url==='/astra'?20000:24000))return send(413);
   try{
    const chunks=[];
    for await(const buf of req)chunks.push(buf);
@@ -37,18 +39,17 @@ export function gateway(db,answer,available){
    const auth=req.headers.authorization||'';
    if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth)||!(db.read('phones.json')||[]).some(x=>x.owner===owner&&x.hash===digest(auth.slice(7))))return send(401);
    if(req.url==='/check')return send(await available()?200:503,{});
-   if(!exact(data,'discovery,follow,history')||typeof data.discovery!=='string'||data.discovery.length>600||
-      !Array.isArray(data.history)||data.history.length>4||(!data.follow&&data.history.length))return send(400);
+   const op=req.url.slice(1);
+   if(!validPhoneRequest(op,data))return send(400);
    if(Date.now()>=until){quota=0;until=Date.now()+60000;}
-   if(data.follow===null)delete data.history;
    if(busy||++quota>25)return send(429);
    busy=true;
    const controller=new AbortController();
    res.once('close',()=>controller.abort());
    try{
-    const text=await answer(data,controller.signal);
-    send(200,{text});
-   }catch(e){send(e.message==='Ineligible'?422:503);}
+    const {status,...reply}=await phoneReply(op,data,controller.signal,answer,astra);
+    send(status,reply);
+   }
    finally{busy=false;}
   }catch{if(!res.headersSent)send(400);}
  });
@@ -56,7 +57,7 @@ export function gateway(db,answer,available){
  return server;
 }
 export async function buildPhone(db,home,cfg,transport=fetch){
- return gateway(db,...await phoneHandlers(home,cfg,transport));
+ return gateway(db,...await phoneHandlers(home,cfg,transport),askAstra);
 }
 export async function phoneHandlers(home,cfg,transport=fetch){
  const {companionReply}=await import(pathToFileURL(join(home,'apps/intelligence/companion.mjs')));

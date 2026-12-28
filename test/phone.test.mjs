@@ -62,6 +62,8 @@ test('real Hello Me planner, restricted Qwen transport and no injected memory',{
  const post=await setup(t,server);
  invite(db);const {token}=await (await post('pair',{code:'0123456789'})).json();
  const message={discovery:'There was an orange kite.',follow:null,history:[]};
+ // The deployed Astra handler validates a malformed request before any key or API access.
+ assert.equal((await post('astra',{mode:'letter',style:1,lines:[]},token)).status,400);
  assert.equal((await post('chat',{...message,memory:{}},token)).status,400);
  assert.equal((await post('chat',{...message,discovery:'diagnosis'},token)).status,422);
  assert.equal(calls,0);
@@ -69,4 +71,46 @@ test('real Hello Me planner, restricted Qwen transport and no injected memory',{
  assert.equal(seen.model,'qwen3.5-9b');assert.equal(seen.reasoning_effort,'none');
  assert.equal(seen.messages.length,2);assert.equal(seen.tools,undefined);
  assert.equal(calls,1);
+});
+
+const reflection={mode:'chapter',style:2,lines:[
+ {chapter:1,title:'Kites',task:'Look up',prompt:'What did you see?',answer:'A kite.',origin:'written',role:'answer'}
+]};
+test('Tailscale Astra requires the paired identity, bounds input and output, and never falls back',async t=>{
+ let calls=0,chat=0,result='x'.repeat(1200);
+ const db=database(),post=await setup(t,gateway(db,async()=>{chat++;return 'chat';},async()=>false,async(data,signal)=>{
+  calls++;
+  assert.deepEqual(data,reflection);
+  assert.ok(signal instanceof AbortSignal);
+  if(typeof result==='number')throw Object.assign(Error('private provider message'),{status:result});
+  return result;
+ }));
+ invite(db);
+ const {token}=await (await post('pair',{code:'0123456789'})).json();
+ assert.equal((await post('astra',reflection,token,null)).status,403);
+ assert.equal((await post('astra',reflection,token,'another')).status,401);
+ assert.equal((await post('astra',reflection)).status,401);
+ assert.equal((await post('astra',{...reflection,url:'other'},token)).status,400);
+ assert.equal((await post('astra',{...reflection,lines:['é'.repeat(10000)]},token)).status,413);
+ assert.equal(calls,0);
+ assert.equal((await post('check',{},token)).status,503);
+ assert.deepEqual(await (await post('astra',reflection,token)).json(),{text:result});
+ for(const [error,expected] of [[400,400],[403,403],[422,422],[429,429],[503,503],[401,503],['',503],['x'.repeat(1201),503]]){
+  result=error;
+  const res=await post('astra',reflection,token);
+  assert.equal(res.status,expected);
+  assert.deepEqual(await res.json(),{});
+ }
+ assert.equal(chat,0);
+ db.remove('phones.json');
+ assert.equal((await post('astra',reflection,token)).status,401);
+ assert.equal(calls,9);
+});
+
+test('Tailscale Astra defaults to disabled independently of local chat',async t=>{
+ const db=database(),post=await setup(t,gateway(db,async()=> 'Hello',async()=>true));
+ invite(db);
+ const {token}=await (await post('pair',{code:'0123456789'})).json();
+ assert.equal((await post('astra',reflection,token)).status,403);
+ assert.deepEqual(await (await post('chat',{discovery:'Hi',follow:null,history:[]},token)).json(),{text:'Hello'});
 });

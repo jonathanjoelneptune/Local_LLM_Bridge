@@ -10,6 +10,8 @@ import {randomBytes} from 'node:crypto';
 import {settings} from './local.mjs';
 import {phoneHandlers} from './phone.mjs';
 import {webGateway} from './web-gateway.mjs';
+import {readAstraKey} from './astra-key.mjs';
+import {askAstra} from './astra.mjs';
 
 const port=4188;
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -45,6 +47,11 @@ export async function probe(host,transport=fetch,report=()=>{}){
  report(ok?'OK':'HTTP '+res.status+(type==='application/json'?' from gateway':' from network'));
  return ok;
 }
+export async function webChatReadiness(available,readKey=readAstraKey){
+ if(await available())return 'Qwen available.';
+ if(await readKey())return 'Astra configured. Qwen chat unavailable.';
+ throw Error('Start LM Studio and load qwen3.5-9b, or run Set up Astra.cmd for Astra only.');
+}
 async function main(){
  const exe=executable();
  if(!exe)throw Error('Install Cloudflare.cloudflared, then open a fresh terminal.');
@@ -52,9 +59,9 @@ async function main(){
  let answer,available;
  try{[answer,available]=await phoneHandlers(home,settings());}
  catch{throw Error('Check the adjacent hello-me checkout, HELLO_ME_DIR and LM Studio settings.');}
- if(!await available())throw Error('Start the LM Studio local server and load qwen3.5-9b, then try again.');
+ const readiness=await webChatReadiness(available);
  const help=()=>console.log('P = fresh code, D = diagnostics, L = list, R 1 = revoke phone 1, Q = stop. Press Enter after each command.');
- const gateway=webGateway(answer,available,msg=>{console.clear();console.log(msg+'. Try Check connection on the phone.');help();});
+ const gateway=webGateway(answer,available,msg=>{console.clear();console.log(msg+'. Try Check connection on the phone.');help();},Date.now,askAstra);
  let child,rl,closed=false,timer;
  function stop(error){
   if(closed)return;
@@ -72,7 +79,7 @@ async function main(){
  gateway.server.on('error',()=>stop('Cannot bind loopback port 4188. Close the other web chat window first.'));
  gateway.server.listen(port,'127.0.0.1');
  try{await once(gateway.server,'listening');}catch{return;}
- console.log('Qwen available. Starting a temporary Cloudflare Tunnel to the chat gateway...');
+ console.log(readiness+' Starting a temporary Cloudflare Tunnel to the chat gateway...');
  // The child gets no model, developer tunnel or signing credentials.
  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|TEMP|TMP|HOME|SYSTEMROOT|WINDIR|USERPROFILE|LOCALAPPDATA|APPDATA|PROGRAMDATA|PROGRAMFILES|SYSTEMDRIVE)$/i.test(k)));
  child=spawn(exe,['tunnel','--protocol','http2','--url','http://127.0.0.1:'+port],{env,windowsHide:true,stdio:['ignore','pipe','pipe']});

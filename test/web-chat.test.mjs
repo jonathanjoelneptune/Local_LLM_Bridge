@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,createHash,createHmac,createCipheriv,createDecipheriv} from 'node:crypto';
 import {once} from 'node:events';
 import {webGateway,unpack} from '../src/web-gateway.mjs';
-import {probe,quickHost} from '../src/web-chat.mjs';
+import {probe,quickHost,webChatReadiness} from '../src/web-chat.mjs';
 import {phoneHandlers} from '../src/phone.mjs';
 import {settings} from '../src/local.mjs';
 
@@ -29,9 +29,9 @@ function client(token){
   }};
  };
 }
-async function setup(t,answer=async()=> 'A bright orange kite!',available=async()=>true){
+async function setup(t,answer=async()=> 'A bright orange kite!',available=async()=>true,astra){
  let time=Date.now();
- const gateway=webGateway(answer,available,()=>{},()=>time);
+ const gateway=webGateway(answer,available,()=>{},()=>time,astra);
  gateway.configure(host);
  gateway.server.listen(0,'127.0.0.1');
  await once(gateway.server,'listening');
@@ -75,7 +75,7 @@ test('no plaintext, proxy impersonation, alternate routes, browser origin or ove
   const chunked=await fetch(url+'/v1',{method:'POST',headers:{'Content-Type':'application/json'},body:payload(),duplex:'half'});
   assert.equal(chunked.status,expected);
  }
- for(const path of ['/check','/pair','/chat','/v1/chat/completions','/v1?x=1','/admin'])assert.equal((await post({},path)).status,403);
+ for(const path of ['/check','/pair','/chat','/astra','/v1/chat/completions','/v1?x=1','/admin'])assert.equal((await post({},path)).status,403);
  assert.equal((await post(body,'/v1',{'Tailscale-User-Login':'fixture'})).status,400);
  assert.equal((await post(body,'/v1',{Origin:'https://example.com'})).status,403);
  assert.equal((await post({packet:'x'.repeat(35000)})).status,413);
@@ -147,4 +147,55 @@ test('route variants and local diagnostics never echo a code, message or address
  const status=gateway.diagnostics();
  assert.match(status,/POSTs since code: 1. Last: unknown or replaced code/);
  for(const field of [host,secret,line])assert.ok(!status.includes(field));
+});
+
+const reflection={mode:'letter',style:5,lines:[
+ {chapter:1,title:'Sky',task:'Look up',prompt:'What did you see?',answer:'Orange kite.',origin:'written',role:'answer'},
+ {chapter:2,title:'Beach',task:'Listen',prompt:'What did you hear?',answer:'Waves.',origin:'edited',role:'memory'}
+]};
+test('web startup can use a configured Astra key without requiring or calling a cloud model',async()=>{
+ let reads=0;
+ const read=async()=>{reads++;return 'fixture';};
+ assert.match(await webChatReadiness(async()=>true,read),/Qwen available/);
+ assert.equal(reads,0);
+ assert.match(await webChatReadiness(async()=>false,read),/Astra configured/);
+ assert.equal(reads,1);
+ await assert.rejects(webChatReadiness(async()=>false,async()=>''),/Set up Astra/);
+});
+test('web Astra requires a device, encrypts requests and replies and shares chat exclusion',async t=>{
+ let calls=0;
+ const started=Promise.withResolvers(),done=Promise.withResolvers();
+ const {request,pair,fresh,gateway}=await setup(t,undefined,async()=>false,async(data,signal)=>{
+  assert.deepEqual(data,reflection);
+  if(++calls===1)return 'kite'.repeat(300);
+  if(calls===2)throw Object.assign(Error('provider message'),{status:422});
+  started.resolve();
+  await done.promise;
+  assert.ok(signal.aborted);
+  return 'kite';
+ });
+ assert.equal((await request(fresh()('astra',reflection))).http,403);
+ const phone=await pair();
+ assert.equal((await request(phone('astra',{...reflection,model:'other'}))).status,400);
+ assert.equal((await request(phone('astra',{...reflection,lines:['é'.repeat(10000)]}))).status,400);
+ assert.equal(calls,0);
+ const msg=phone('astra',reflection);
+ assert.doesNotMatch(msg.packet,/Orange kite|"answer"/);
+ assert.deepEqual(await request(msg),{status:200,text:'kite'.repeat(300)});
+ assert.equal((await request(msg)).http,401);
+ assert.deepEqual(await request(phone('astra',reflection)),{status:422});
+ const pending=request(phone('astra',reflection));
+ await started.promise;
+ assert.equal((await request(phone('chat',body))).status,429);
+ assert.equal((await request(phone('astra',reflection))).status,429);
+ assert.ok(gateway.revoke(1));
+ done.resolve();
+ assert.equal((await pending).http,401);
+ assert.equal(calls,3);
+ assert.doesNotMatch(gateway.diagnostics(),/kite|Orange|provider message/);
+});
+test('no Astra handler returns encrypted denial, leaving local chat functional',async t=>{
+ const {request,pair}=await setup(t),phone=await pair();
+ assert.deepEqual(await request(phone('astra',reflection)),{status:403});
+ assert.equal((await request(phone('chat',body))).status,200);
 });
