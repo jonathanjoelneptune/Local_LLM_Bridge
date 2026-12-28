@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildReading,reader} from '../src/astra.mjs';
 
+import {preview,explainFailure} from '../src/check-astra.mjs';
+import {phoneReply} from '../src/phone-request.mjs';
+
 const base={chapter:12,title:'One small try',task:'Practice just the opening line of your question. You can keep it private.',prompt:'What would you ask?',answer:'Hi, who picks the singers for a game?',origin:'example',role:'plan'};
 const memory={...base,role:'memory',prompt:'How did it feel to try the first line?',answer:'I liked trying it with no audience.'};
 const input={mode:'chapter',style:0,lines:[base,memory]};
@@ -61,4 +64,87 @@ test('no retry or upstream error leakage, no concurrent or cancelled dispatch, b
  for(let i=1;i<20;i++)await assert.rejects(run(input),{status:503});
  await assert.rejects(run(input),{status:429});assert.equal(sent,20);
  t=86400001;await assert.rejects(run(input),{status:503});assert.equal(sent,21);
+});
+
+test('setup example uses phone constraints at generation time, including a valid empty abstention',()=>{
+ const req=buildReading(preview);
+ const {note,sources,choices}=req.text.format.schema.properties;
+ const allowed=new RegExp(note.pattern);
+ assert.ok(allowed.test('')&&allowed.test(reply.note));
+ assert.ok(!allowed.test('Was it fun? Would you repeat it?'));
+ assert.ok(!allowed.test('Would you repeat it? Another thought.'));
+ assert.equal(sources.items.minimum,1);assert.equal(sources.items.maximum,2);
+ assert.equal(choices.items.maxLength,70);assert.equal(choices.maxItems,3);
+ assert.ok(!new RegExp(choices.items.pattern).test('What?'));
+ assert.match(req.instructions,/word of three or more letters exactly/);
+ assert.match(req.instructions,/one question mark/);
+});
+
+test('the actual setup question can be quoted before one follow-up, never two',async()=>{
+ const original=structuredClone(preview);
+ const send=note=>reader({key,transport:async()=>mock({...reply,note})})(preview);
+ for(const [open,close] of [['“','”'],['"','"'],['‘','’'],["'","'"]]){
+  const text=open+preview.lines[0].answer+close+' You liked trying it with no audience.\tWhich part felt easier to practice?';
+  const v=JSON.parse(await send(text));
+  assert.equal(v.note.split('?').length,2);
+  assert.ok(v.note.startsWith('You liked trying it with no audience.'));
+  const inline=JSON.parse(await send('You tried saying '+open+preview.lines[0].answer+close+' with no audience. Which part was easiest?'));
+  assert.ok(inline.note.includes('who picks the singers for a game'));
+  assert.equal(inline.note.split('?').length,2);
+  assert.ok(v.note.endsWith('Which part felt easier to practice?'));
+  assert.ok(!v.note.includes('\t'));
+ }
+ assert.deepEqual(preview,original);
+ for(const note of ['Who was in the audience? Was it fun?','“Who was in the audience?” Was it fun?'])
+  await assert.rejects(send(note),{status:422,check:'QUESTION'});
+ await assert.rejects(reader({key,transport:async()=>mock({...reply,sources:[2],
+  note:'“Hi, who picks the singers for a game?” Did you like the audience?'})})(preview),{check:'QUESTION'});
+});
+test('a split JSON answer works, with refusals and incomplete results still blocked',async()=>{
+ const json=JSON.stringify(reply);
+ const part=text=>({type:'output_text',text});
+ const message={type:'message',role:'assistant',status:'completed',content:[part(json.slice(0,15)),part(json.slice(15))]};
+ const send=data=>reader({key,transport:async()=>({ok:true,json:async()=>data})})(preview);
+ assert.deepEqual(JSON.parse(await send({status:'completed',output:[{type:'reasoning'},message]})),reply);
+ for(const [data,check] of [
+  [{status:'incomplete',incomplete_details:{reason:'max_output_tokens'}},'LIMIT'],
+  [{status:'failed'},'INCOMPLETE'],
+  [{status:'completed',output:[message,message]},'ENVELOPE'],
+  [{status:'completed',output:[{...message,content:[part(json),{type:'refusal'}]}]},'REFUSAL'],
+  [{status:'completed',output:[{...message,content:[part('private marker')]}]},'JSON']
+ ])await assert.rejects(send(data),{status:422,check});
+});
+test('diagnostic codes identify the failed check but never relay raw prose to the tester or phone',async()=>{
+ const marker='PRIVATE-MARKER';
+ for(const [patch,check] of [
+  [{note:'',choices:[],sources:[]},'ABSTAIN'],
+  [{sources:[0]},'SOURCES'],[{choices:['Yes','yes!']},'CHOICES'],
+  [{note:'Where was the audience? Why?'},'QUESTION'],
+  [{note:'Maybe it was fun with no audience?'},'VOICE'],
+  [{note:'You sang with no audience. What made that fun?'},'CONTEXT'],
+  [{note:'What color is the carpet?'},'GROUNDING'],
+  [{note:'Would you contact '+marker+'@fake.invalid in the audience?'},'CONTENT']
+ ]){
+  let count=0;
+  const start=reader({key,transport:async()=>{count++;return mock({...reply,...patch});}});
+  await assert.rejects(start(preview),e=>{
+   assert.equal(e.check,check);assert.equal(e.status,422);
+   const diagnostic=explainFailure(e);assert.ok(diagnostic.includes('['+check+']'));
+   assert.ok(!diagnostic.includes(marker)&&!JSON.stringify(e).includes(marker));return true;
+  });
+  assert.equal(count,1);
+  const result=await phoneReply('astra',preview,undefined,null,start);
+  assert.deepEqual(result,{status:422});
+  assert.equal(count,2);
+ }
+ assert.ok(!explainFailure({status:422,check:marker,message:marker}).includes(marker));
+});
+test('the test reports API request errors separately from a rejected reading',async()=>{
+ for(const [status,code] of [[400,'REQUEST'],[403,'ACCESS'],[429,'USAGE'],[500,'UNAVAILABLE']]){
+  let sent=0;
+  await assert.rejects(reader({key,transport:async()=>{sent++;return {ok:false,status};}})(preview),e=>{
+   assert.ok(explainFailure(e).includes('['+code+']'));return true;
+  });
+  assert.equal(sent,1);
+ }
 });
