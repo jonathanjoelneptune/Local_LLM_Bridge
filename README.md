@@ -177,3 +177,22 @@ Phone access is off until you run **Pair Android.cmd**. Use a trusted personal W
 5. Disconnect in Settings to remove this phone space's credential. Run Disconnect phones.cmd on the PC to revoke all devices and remove this route. If Tailscale is offline, retry removal when connected. Forget a lost phone in the Tailscale console as well.
 
 The native APK checks HTTPS hostnames and refuses redirects. Credentials stay out of page scripts and are encrypted on the phone. The loopback service accepts only authenticated Tailscale Serve requests with a user login header and a device token after pairing. It retains credential digests for the latest eight paired spaces. Restrict TCP 8443 to the intended tailnet users. Do not expose the backend to another proxy. The developer tunnel and PC shell do not accept phone commands.
+
+## Temporary internet chat for Android 0.04.31 (build 122)
+
+This is an opt-in test. The regular desktop launcher, evaluation tunnel and Tailscale pairing stay separate. The web launcher requires a trusted adjacent hello-me checkout (or HELLO_ME_DIR) and Node 22.13+.
+
+1. Start LM Studio's local server on loopback and load qwen3.5-9b. Keep Windows awake. Do not expose the LM Studio port or turn on LAN access for this test.
+2. Install cloudflared with `winget install --id Cloudflare.cloudflared --exact` and open a new terminal. Check `cloudflared --version`. The Windows package needs manual updates.
+3. Run **Start Web Chat.cmd**. It checks the local model, binds only 127.0.0.1:4188, launches a Cloudflare Quick Tunnel and checks for a rejection of an unpaired request through the temporary address. No domain, developer tunnel key, router changes or VPN required. If a tunnel fails, check internet access and any existing cloudflared configuration. Avoid changing other tunnels.
+4. Keep the window open. Scan the QR as text with a trusted offline scanner and copy the entire HelloWeb line. If the npm QR renderer is unavailable, transfer the line privately. Never send it to a website or support chat. The invitation is single-use for 10 minutes. Keep clocks automatic.
+5. On the phone, unlock Hello, me. Choose Settings → Live companion chat. Disconnect a previous pairing first. Select Connect home PC, paste the entire line and connect. Clear clipboard history. Check connection on mobile data. The toast includes transport and model availability, excluding generation. Try a fictional message in Chat with me.
+6. Type P then Enter for another phone. L lists phone numbers assigned during this session. R 1 revokes phone 1 and cancels its pending reply. Disconnect on a phone only forgets its local credential. Q stops the tunnel and forgets all sessions. After restart, pair again. If pairing fails, use P for a new invite. If a code leaks, stop and restart.
+
+### Boundaries
+
+Cloudflare Quick Tunnels are temporary public routes for testing. Only POST /v1 accepts encrypted packets. There are no remote administration, file, journal, evaluation or arbitrary prompt endpoints. Each invitation holds a random 32-byte key. A successful exchange replaces it with an independent device credential. Android stores it through its keystore, and this launcher retains secrets and replay state in memory only. HTTPS protects transit and AES-GCM protects chat across the proxy, using distinct HMAC-SHA256 derived request and response keys. The hostname is authenticated and responses bind to the request nonce. Traffic timing, length and network metadata are visible to Cloudflare. This is a preview without independent security review or forward secrecy for saved packets if a device secret leaks.
+
+The chat gateway allows up to eight phones, 25 authenticated requests per device per minute, 240 incoming requests per minute on the route and one web generation at a time. Public traffic can still disrupt availability. The gateway does not record messages. LM Studio processes the current chat context in plaintext and may retain logs. Use fictional inputs. No cloud model fallback.
+
+Run `node --test test/web-chat.test.mjs test/phone.test.mjs` with HELLO_ME_DIR set for the companion contract tests. The encrypted fixtures use a simulated local model. A physical device and a real Quick Tunnel are needed to verify cellular timing and QR usability.

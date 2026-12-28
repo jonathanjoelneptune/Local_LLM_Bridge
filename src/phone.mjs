@@ -56,16 +56,19 @@ export function gateway(db,answer,available){
  return server;
 }
 export async function buildPhone(db,home,cfg,transport=fetch){
+ return gateway(db,...await phoneHandlers(home,cfg,transport));
+}
+export async function phoneHandlers(home,cfg,transport=fetch){
  const {companionReply}=await import(pathToFileURL(join(home,'apps/intelligence/companion.mjs')));
  const model='qwen3.5-9b',client=localClient({...cfg,model,chat:false,trial:'',directPhone:true},transport);
  const config={local:{url:client.url,provider:'local',model}};
- return gateway(db,(data,signal)=>companionReply({...data,area:'myself',tone:'chat',model,destination:new URL(client.url).origin},config,
+ return [(data,signal)=>companionReply({...data,area:'myself',tone:'chat',model,destination:new URL(client.url).origin},config,
   async(url,opts)=>{
    if(url!==client.url)throw Error('Invalid destination');
    const body=JSON.parse(opts.body);
    const reply=await client.complete(body.messages,opts.signal,body);
    return Response.json({choices:[{finish_reason:'stop',message:{content:reply.text}}]});
-  },signal,{retry:true,fallback:false}),async()=>{try{await client.ready();return true;}catch{return false;}});
+  },signal,{retry:true,fallback:false}),async()=>{try{await client.ready();return true;}catch{return false;}}];
 }
 export function watchPhone(dir,home,cfg){
  const db=storage(dir);
