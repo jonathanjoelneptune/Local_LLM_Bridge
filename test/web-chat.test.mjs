@@ -59,7 +59,14 @@ test('quick tunnel discovery and unprivileged startup probe',async t=>{
  assert.equal(quickHost('| https://'+host+'    |'),host);
  assert.equal(quickHost('https://'+host+'.bad.test '),undefined);
  const {url}=await setup(t);
+ const ready=await fetch(url+'/ready');
+ assert.equal(ready.status,200);
+ assert.match(await ready.text(),/Route ready/);
+ assert.equal((await fetch(url+'/v1')).status,403);
  assert.equal(await probe(host,(u,o)=>fetch(url+new URL(u).pathname,o)),true);
+ let diagnostic;
+ assert.equal(await probe(host,async()=>new Response('',{status:502}),s=>diagnostic=s),false);
+ assert.equal(diagnostic,'HTTP 502 from network');
 });
 test('no plaintext, proxy impersonation, alternate routes, browser origin or oversize',async t=>{
  const {post,url}=await setup(t);

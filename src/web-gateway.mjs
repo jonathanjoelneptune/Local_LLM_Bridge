@@ -31,7 +31,12 @@ export function webGateway(answer,available,event=()=>{},now=Date.now){
    res.end(JSON.stringify(body));
   }
   try{
-   if(!host||req.socket.remoteAddress!=='127.0.0.1'||req.method!=='POST'||req.url!=='/v1'||req.headers.origin!==undefined||
+   if(!host||req.socket.remoteAddress!=='127.0.0.1')return send(403);
+   if(req.method==='GET'&&req.url==='/ready'){
+    res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+    return res.end('Hello, me. Route ready. Return to the PC and press P then Enter for a private pairing code.');
+   }
+   if(req.method!=='POST'||req.url!=='/v1'||req.headers.origin!==undefined||
       req.headers['content-type']!=='application/json'||req.headers['content-encoding']||req.headers.authorization)return send(403);
    if(now()>=reset){total=0;reset=now()+60000;}
    if(++total>240)return send(429);

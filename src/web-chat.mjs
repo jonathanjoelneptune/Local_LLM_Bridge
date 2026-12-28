@@ -34,13 +34,16 @@ function display(code){
  console.log('Settings > Live companion chat > Connect home PC. Paste the whole line.');
  console.log('If already paired, disconnect first. Clear clipboard history after pairing.');
 }
-export async function probe(host,transport=fetch){
+export async function probe(host,transport=fetch,report=()=>{}){
  // Deliberately unknown credential. No secret or real message goes through this check.
  const packet=[16,12,32].map(n=>randomBytes(n).toString('base64url')).join('.');
  const res=await transport('https://'+host+'/v1',{method:'POST',redirect:'error',signal:AbortSignal.timeout(3500),
   headers:{'Content-Type':'application/json'},body:JSON.stringify({packet})});
  await res.body?.cancel();
- return res.status===401&&res.headers.get('content-type')==='application/json';
+ const type=res.headers.get('content-type')?.split(';')[0];
+ const ok=res.status===401&&type==='application/json';
+ report(ok?'OK':'HTTP '+res.status+(type==='application/json'?' from gateway':' from network'));
+ return ok;
 }
 async function main(){
  const exe=executable();
@@ -72,25 +75,54 @@ async function main(){
  console.log('Qwen available. Starting a temporary Cloudflare Tunnel to the chat gateway...');
  // The child gets no model, developer tunnel or signing credentials.
  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|TEMP|TMP|HOME|SYSTEMROOT|WINDIR|USERPROFILE|LOCALAPPDATA|APPDATA|PROGRAMDATA|PROGRAMFILES|SYSTEMDRIVE)$/i.test(k)));
- child=spawn(exe,['tunnel','--url','http://127.0.0.1:'+port],{env,windowsHide:true,stdio:['ignore','pipe','pipe']});
+ child=spawn(exe,['tunnel','--protocol','http2','--url','http://127.0.0.1:'+port],{env,windowsHide:true,stdio:['ignore','pipe','pipe']});
  child.on('error',()=>stop('Could not launch cloudflared. Check its installation.'));
  child.on('exit',()=>stop('Cloudflare Tunnel ended. Run Start Web Chat again to get a new code.'));
  timer=setTimeout(()=>stop('Tunnel timed out. Check cloudflared, its configuration, firewall and internet access.'),90000);
- let started=false;
+ let started=false,registered=false,lastError='';
  async function ready(host){
   gateway.configure(host);
+  clearTimeout(timer);
+  let last='';
+  function report(value){
+   if(value!==last&&value!=='OK')console.log('PC route check: '+value);
+   last=value;
+  }
+  async function check(){
+   return probe(host,fetch,report).catch(e=>{
+    const reason=e.cause?.code||e.name;
+    report(/^[A-Za-z0-9_]+$/.test(reason)?reason:'Network error');
+    return false;
+   });
+  }
+  function phoneTest(){
+   console.log('Tunnel registration seen: '+(registered?'yes':'no')+'.');
+   console.log('On mobile data, open this public test URL (no code needed):');
+   console.log('https://'+host+'/ready');
+   console.log('If it says Route ready, press P then Enter. C rechecks from this PC.');
+  }
   console.log('Checking the public route...');
-  for(let i=0;!closed&&i<25;i++){
-   if(await probe(host).catch(()=>false)){
+  for(let i=0;!closed&&i<7;i++){
+   if(await check()){
     if(closed)return;
     clearTimeout(timer);
-    display(gateway.issue());help();
+    display(gateway.issue());break;
+   }
+   await wait(1500,undefined,{ref:false});
+  }
+  if(closed)return;
+  if(last!=='OK')phoneTest();
+  help();
     rl=createInterface({input:process.stdin,output:process.stdout});
     rl.on('close',()=>stop());
     rl.on('SIGINT',()=>stop());
     rl.on('line',line=>{
      const cmd=line.trim().toLowerCase();
      if(cmd==='q')return stop();
+     if(cmd==='c'){
+      check().then(ok=>{if(ok)console.log('PC route verified. Press P then Enter.');else phoneTest();});
+      return;
+     }
      if(cmd==='p'){
       if(gateway.list().length>=8)console.log('Revoke a phone first.');
       else display(gateway.issue());
@@ -98,15 +130,18 @@ async function main(){
      else if(/^r +\d+$/.test(cmd))console.log(gateway.revoke(Number(cmd.slice(1)))?'Revoked.':'Unknown phone.');
      help();
     });
-    return;
-   }
-   await wait(1400);
-  }
-  stop('Could not verify the web chat route. Check DNS and try again.');
+
  }
  for(const stream of [child.stdout,child.stderr]){
   const lines=createInterface({input:stream});
   lines.on('line',line=>{
+   if(/Registered tunnel connection/i.test(line)&&!registered){
+    registered=true;console.log('Cloudflare tunnel registered.');
+   }
+   if(/ ERR |level=error/.test(line)){
+    const hint=/certificate|x509/i.test(line)?'TLS certificate':/lookup|dns/i.test(line)?'DNS':/origin service/i.test(line)?'loopback gateway':/edge|connection|timeout/i.test(line)?'edge connection':'connector';
+    if(lastError!==hint){lastError=hint;console.log('Cloudflare issue: '+hint);}
+   }
    const host=quickHost(line+' ');
    if(!started&&host){started=true;ready(host).catch(()=>stop('Could not prepare pairing.'));}
   });
